@@ -14,6 +14,8 @@ import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion } from '.
 import { ToastService } from '../../../core/services/toast.service';
 import { BajasService, PersonalBaja } from '../../../core/services/bajas.service';
 import { PanelBajas } from '../../bajas/panel-bajas';
+import { OpcionSel, SelectBusqueda } from '../../../shared/select-busqueda/select-busqueda';
+import { Regresar } from '../../../shared/regresar/regresar';
 import { SeleccionPersonal } from '../../bajas/seleccion-personal';
 
 type Campo =
@@ -25,11 +27,11 @@ type Campo =
  * A alta, B baja, P promoción, T transferencia, L licencia.
  */
 const CAMPOS: Record<string, Campo[]> = {
-  A: ['rfc', 'nombre', 'curp', 'ads', 'nivel', 'puesto', 'rango', 'tipCon', 'tipoNomina', 'fAlta', 'fTerm', 'horario', 'reemp', 'horas', 'tarj', 'ctaBan', 'documOk', 'percepciones'],
+  A: ['rfc', 'nombre', 'curp', 'ads', 'nivel', 'puesto', 'rango', 'tipCon', 'tipoNomina', 'fAlta', 'fTerm', 'horario', 'horas', 'tarj', 'ctaBan', 'documOk', 'percepciones'],
   B: ['rfc', 'curp', 'tipCon', 'fTerm', 'horario', 'horas', 'tarj', 'documOk'],
-  P: ['rfc', 'curp', 'ads', 'nivel', 'puesto', 'rango', 'tipCon', 'tipoNomina', 'fAlta', 'horario', 'reemp', 'horas', 'tarj', 'ctaBan', 'documOk', 'percepciones'],
-  T: ['curp', 'ads', 'nivel', 'puesto', 'rango', 'tipCon', 'tipoNomina', 'fAlta', 'horario', 'reemp', 'horas', 'tarj', 'ctaBan', 'documOk', 'percepciones'],
-  L: ['curp', 'fAlta', 'tipCon', 'fTerm', 'horario', 'horas', 'tarj', 'documOk'],
+  P: ['rfc', 'curp', 'nivel', 'puesto', 'rango', 'tipCon', 'tipoNomina', 'fAlta', 'horario', 'reemp', 'horas', 'tarj', 'ctaBan', 'documOk', 'percepciones'],
+  T: ['curp', 'ads'],
+  L: ['curp', 'fAlta', 'fTerm'],
 };
 
 const hoy = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
@@ -50,7 +52,7 @@ const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'O
 @Component({
   selector: 'app-movimiento-formulario',
   standalone: true,
-  imports: [RouterLink, FormsModule, DecimalPipe, SeleccionPersonal, PanelBajas],
+  imports: [RouterLink, FormsModule, DecimalPipe, SeleccionPersonal, PanelBajas, SelectBusqueda, Regresar],
   templateUrl: './movimiento-formulario.html',
   styleUrl: './movimiento-formulario.scss',
 })
@@ -64,6 +66,9 @@ export class MovimientoFormulario {
     { numero: i * 2 + 2, etiqueta: `Q${i * 2 + 2} — 16-fin ${mes}` },
   ]);
   protected readonly noQna = signal<number | null>(null);
+  protected readonly opcQuincenas: OpcionSel[] = this.quincenas.map((q) => ({ valor: q.numero, etiqueta: q.etiqueta }));
+  protected readonly opcSiNo: OpcionSel[] = [{ valor: 'S', etiqueta: 'SÍ' }, { valor: 'N', etiqueta: 'NO' }];
+  protected readonly opcSiNoNum: OpcionSel[] = [{ valor: 1, etiqueta: 'SÍ' }, { valor: 0, etiqueta: 'NO' }];
   // Nada viene preseleccionado: hasta elegir el tipo de movimiento solo se ve la primera sección.
   protected readonly tipoMov = signal('');
   protected readonly subtipoMov = signal('');
@@ -90,6 +95,9 @@ export class MovimientoFormulario {
   protected readonly hVes = signal('');
   protected readonly tarj = signal<number | null>(null);
   protected readonly reemp = signal('');
+  // Alta que sustituye una plaza: persona sustituida (nombre y puesto salen de saf.s_usuario).
+  protected readonly sustituyePlaza = signal(false);
+  protected readonly sustituido = signal<{ rfc: string; nombre: string; puesto: string } | null>(null);
   protected readonly ctaBan = signal('');
   protected readonly obs = signal('');
   protected readonly documOk = signal('');
@@ -126,6 +134,16 @@ export class MovimientoFormulario {
       etiqueta: filas.filter((o) => o.nivel === p.nivel).length > 1 ? `${p.nivel} (${p.clave})` : `${p.nivel}`,
     }));
   });
+  protected readonly opcTipos = computed<OpcionSel[]>(() => this.tipos().map((t) => ({ valor: t.clave, etiqueta: t.nombre })));
+  protected readonly opcSubtipos = computed<OpcionSel[]>(() => this.subtiposDelTipo().map((t) => ({ valor: t.clave, etiqueta: t.nombre })));
+  protected readonly opcDependencias = computed<OpcionSel[]>(() => this.dependencias().map((d) => ({ valor: d.id, etiqueta: d.nombre })));
+  protected readonly opcDirecciones = computed<OpcionSel[]>(() => this.direcciones().map((d) => ({ valor: d.id, etiqueta: d.nombre })));
+  protected readonly opcDepartamentos = computed<OpcionSel[]>(() => this.departamentos().map((d) => ({ valor: d.id, etiqueta: d.nombre })));
+  protected readonly opcNiveles = computed<OpcionSel[]>(() => this.opcionesNivel().map((o) => ({ valor: o.clave, etiqueta: o.etiqueta })));
+  protected readonly opcRangos = computed<OpcionSel[]>(() => this.opcionesRango().map((r) => ({ valor: r, etiqueta: `${r}` })));
+  protected readonly opcFormas = computed<OpcionSel[]>(() => (this.fijos()?.formasContratacion ?? []).map((f) => ({ valor: f.clave, etiqueta: f.nombre })));
+  protected readonly opcNominas = computed<OpcionSel[]>(() => (this.fijos()?.tiposNomina ?? []).map((f) => ({ valor: f.clave, etiqueta: f.nombre })));
+  protected readonly opcHorarios = computed<OpcionSel[]>(() => (this.fijos()?.horarios ?? []).map((f) => ({ valor: f.clave, etiqueta: f.nombre })));
   protected readonly catPercepciones = signal<CatPercepcion[]>([]);
   /** Percepciones que salen del tabulador para el nivel y rango elegidos: sueldo, gratificación y compensación (×2). */
   protected readonly opcionesTabulador = signal<Percepcion[]>([]);
@@ -155,12 +173,14 @@ export class MovimientoFormulario {
    */
   protected readonly eligeDePlantilla = computed(() => ['P', 'T', 'L'].includes(this.tipoMov()) && !this.modoEdicion());
   protected readonly accionPlantilla = computed(
-    () => ({ P: 'promover', T: 'transferir', L: 'con licencia' } as Record<string, string>)[this.tipoMov()] ?? '',
+    () => ({ P: 'promover', T: 'transferir', L: 'poner con licencia' } as Record<string, string>)[this.tipoMov()] ?? '',
   );
   protected readonly personaElegida = signal<PersonalBaja | null>(null);
 
   // --- Baja de personal: se captura sobre la plantilla (saf.s_usuario) y se guarda en el concentrado temporal.
   /** Un movimiento nuevo de tipo BAJA no usa el formulario de empleado: elige personal y va al concentrado. */
+  protected readonly esLicencia = computed(() => this.tipoMov() === 'L');
+  protected readonly esTransferencia = computed(() => this.tipoMov() === 'T');
   protected readonly esBaja = computed(() => this.tipoMov() === 'B' && !this.modoEdicion());
   protected readonly seleccionBaja = signal<number[]>([]);
   protected readonly obsBaja = signal('');
@@ -259,6 +279,10 @@ export class MovimientoFormulario {
     this.segundoApellido.set(n.segundoApellido);
     this.asignarRfc(m.rfc, m.homoclave);
     this.asignarAdscripcion(m.dependenciaId, m.direccionId, m.departamentoId);
+    this.adscAnterior = m.tipoMov === 'T'
+      ? { dependenciaId: m.dependenciaAntId ?? null, direccionId: m.direccionAntId ?? null, departamentoId: m.departamentoAntId ?? null }
+      : null;
+    this.adscActual.set({ dependencia: m.dependenciaAnt ?? '', direccion: m.direccionAnt ?? '', departamento: m.departamentoAnt ?? '' });
     this.seleccionarPuestoPorClave(m.puestoClave);
     this.rango.set(m.rango);
     this.tipCon.set(m.tipCon ?? '');
@@ -270,6 +294,8 @@ export class MovimientoFormulario {
     this.hVes.set(m.hVes ?? '');
     this.tarj.set(m.tarj);
     this.reemp.set(m.reemp ?? '');
+    this.sustituyePlaza.set(!!m.sustituyePlaza);
+    this.sustituido.set(m.sustituyePlaza && m.sustituidoRfc ? { rfc: m.sustituidoRfc, nombre: m.sustituidoNombre ?? '', puesto: m.sustituidoPuesto ?? '' } : null);
     this.ctaBan.set(m.ctaBan ?? '');
     this.obs.set(m.obs ?? '');
     this.documOk.set(m.documOk === 'T' ? 'S' : m.documOk);
@@ -298,7 +324,84 @@ export class MovimientoFormulario {
     this.curp.set(p?.curp ?? '');
     this.asignarRfc(p?.rfc ?? null);
     this.resultadosBusqueda.set([]);
-    if (p) this.asignarAdscripcion(p.dependenciaId, p.direccionId, p.departamentoId);
+    // En promoción y licencia la adscripción actual se conserva; en transferencia la nueva se elige desde cero.
+    if (p && this.tipoMov() !== 'T') this.asignarAdscripcion(p.dependenciaId, p.direccionId, p.departamentoId);
+    if (p && this.tipoMov() === 'P') this.rescatarPuesto(p.curp ?? '');
+    this.adscAnterior = p ? { dependenciaId: p.dependenciaId, direccionId: p.direccionId, departamentoId: p.departamentoId } : null;
+    this.cargarAdscripcionActual(p);
+  }
+
+  /** Promoción: trae el puesto, nivel, rango, forma de contratación y nómina actuales de la persona elegida. */
+  private rescatarPuesto(curp: string): void {
+    this.puestoNombre.set('');
+    this.puestoClave.set('');
+    this.nivel.set(null);
+    this.rango.set(null);
+    this.tipCon.set('');
+    this.horario.set('');
+    this.hMat.set('');
+    this.hVes.set('');
+    this.tarj.set(null);
+    this.ctaBan.set('');
+    this.percepciones.set([]);
+    if (!curp) return;
+    this.movimientos.datosPuesto(curp).subscribe({
+      next: (d) => {
+        if (d.puestoClave) this.seleccionarPuestoPorClave(d.puestoClave);
+        else if (d.puesto) this.cambiarPuesto(d.puesto);
+        if (d.rango != null) this.rango.set(d.rango);
+        if (d.tipCon) this.tipCon.set(d.tipCon);
+        if (d.horario) this.horario.set(d.horario);
+        if (d.hMat) this.hMat.set(d.hMat);
+        if (d.hVes) this.hVes.set(d.hVes);
+        if (d.tarj != null) this.tarj.set(d.tarj);
+        if (d.ctaBan) this.ctaBan.set(d.ctaBan);
+        // Las percepciones registradas vuelven marcadas en la lista del tabulador y en la tabla.
+        if (d.percepciones?.length) this.percepciones.set(d.percepciones.slice(0, 7).map((p) => ({ cve: p.cve, importe: p.importe })));
+        if (d.tipoNomina) {
+          this.tipoNomina.set(d.tipoNomina);
+          this.cargarCatPercepciones(d.tipoNomina);
+        }
+        if (d.origen || d.horario || d.ctaBan) this.toast.info(`Datos actuales rescatados${d.origen ? ` (${d.origen})` : ''}.`);
+        else this.toast.info('No hay datos actuales de puesto, horario ni banco; captúralos.');
+      },
+      error: () => undefined,
+    });
+  }
+
+  /** Adscripción vigente de la persona elegida (solo lectura); no cambia si luego se edita la nueva adscripción. */
+  /** Ids de la adscripción anterior (para exigir que en una transferencia la nueva sea distinta). */
+  private adscAnterior: { dependenciaId: number | null; direccionId: number | null; departamentoId: number | null } | null = null;
+  protected readonly adscActual = signal({ dependencia: '', direccion: '', departamento: '' });
+
+  private cargarAdscripcionActual(p: PersonalBaja | null): void {
+    const vacia = { dependencia: '', direccion: '', departamento: '' };
+    this.adscActual.set(vacia);
+    if (!p) return;
+    const dependencia = this.dependencias().find((d) => d.id === p.dependenciaId)?.nombre ?? '';
+    this.adscActual.set({ ...vacia, dependencia });
+    if (p.dependenciaId != null) {
+      this.catalogos.direcciones(p.dependenciaId).subscribe((ds) => {
+        const direccion = ds.find((d) => d.id === p.direccionId)?.nombre ?? '';
+        if (this.personaElegida() === p) this.adscActual.update((a) => ({ ...a, direccion }));
+      });
+    }
+    if (p.direccionId != null) {
+      this.catalogos.departamentos(p.direccionId).subscribe((ds) => {
+        const departamento = ds.find((d) => d.id === p.departamentoId)?.nombre ?? '';
+        if (this.personaElegida() === p) this.adscActual.update((a) => ({ ...a, departamento }));
+      });
+    }
+  }
+
+  /** Marca o desmarca "sustituye alguna plaza"; al desmarcar se olvida la persona elegida. */
+  alternarSustitucion(marcado: boolean): void {
+    this.sustituyePlaza.set(marcado);
+    if (!marcado) this.sustituido.set(null);
+  }
+
+  elegirSustituido(p: PersonalBaja | null): void {
+    this.sustituido.set(p ? { rfc: p.rfc, nombre: p.nombre, puesto: p.puesto ?? '' } : null);
   }
 
   /** Actualiza una parte del nombre y lanza la búsqueda en nómina con lo que se escribe. */
@@ -353,7 +456,24 @@ export class MovimientoFormulario {
     this.cargarPrellenado(e.curp);
   }
 
+  /** Avisos del RFC y la CURP de una alta (no coinciden o ya existen en saf). */
+  protected readonly avisosIdentidad = signal<string[]>([]);
+
+  /** Se consulta al salir del RFC o de la CURP, para avisar antes de guardar. */
+  verificarIdentidad(): void {
+    const rfc = this.rfc().trim().toUpperCase();
+    const curp = this.curp().trim().toUpperCase();
+    if (!this.esAlta() || rfc.length < 10 || curp.length < 18) {
+      this.avisosIdentidad.set([]);
+      return;
+    }
+    this.movimientos
+      .verificarIdentidad(rfc, curp, this.subtipoMov() || 'NUE', this.modoEdicion() ? this.folio() : undefined)
+      .subscribe({ next: (r) => this.avisosIdentidad.set(r.problemas), error: () => undefined });
+  }
+
   alSalirDeCurp(): void {
+    this.verificarIdentidad();
     const curp = this.curp().trim();
     if (!this.esAlta() && curp.length >= 10 && this.nombreVacio()) this.cargarPrellenado(curp);
   }
@@ -439,6 +559,9 @@ export class MovimientoFormulario {
 
   /** Claves que se ofrecen al capturar: solo percepciones (las deducciones también están en el catálogo). */
   protected readonly clavesCapturables = computed(() => this.catPercepciones().filter((c) => c.naturaleza === 'P'));
+  protected readonly opcClaves = computed<OpcionSel[]>(() =>
+    this.clavesCapturables().map((c) => ({ valor: c.cve, etiqueta: `${c.cve} · ${c.descCorta || c.descripcion}` })),
+  );
 
   partidaDe(cve: number): string {
     const partida = this.catPercepciones().find((c) => c.cve === cve)?.partida;
@@ -474,13 +597,37 @@ export class MovimientoFormulario {
     }
     this.catalogos.sugeridasAlta(puesto, rango, tipoNomina).subscribe({
       next: (lineas) => {
-        if (consulta === this.consultaTabulador) this.opcionesTabulador.set(lineas);
+        if (consulta !== this.consultaTabulador) return;
+        this.opcionesTabulador.set(lineas);
+        this.completarAltaConTabulador(lineas);
       },
       error: () => {
         if (consulta === this.consultaTabulador) this.opcionesTabulador.set([]);
       },
     });
   }
+
+  /**
+   * Como en CAP-MOP: en una alta nueva, con el puesto, el nivel y el rango ya capturados, se cargan solas
+   * las percepciones del tabulador (sueldo, gratificación y compensación). Si ya hay percepciones, solo se
+   * recalculan las del tabulador; las demás no se tocan. Al editar un movimiento guardado no se cambia nada.
+   */
+  private completarAltaConTabulador(lineas: Percepcion[]): void {
+    if (!this.esAlta() || this.modoEdicion() || !lineas.length) return;
+    if (!this.percepciones().length) {
+      this.percepciones.set(lineas.map((l) => ({ cve: l.cve, importe: l.importe })));
+      return;
+    }
+    const importes = new Map(lineas.map((l) => [l.cve, l.importe]));
+    this.percepciones.update((ps) => ps.map((p) => (importes.has(p.cve) ? { ...p, importe: importes.get(p.cve)! } : p)));
+  }
+
+  /** Qué falta para poder calcular las percepciones del tabulador. */
+  protected readonly faltaParaTabulador = computed(() => {
+    if (!this.puestoClave() || !this.rango()) return 'Elige el puesto, el nivel y el rango para ver las percepciones del tabulador.';
+    if (!this.tipoNomina()) return 'Elige el tipo de nómina para calcular las percepciones del tabulador.';
+    return '';
+  });
 
   protected conceptoTabulador(cve: number): string {
     const nombres: Record<number, string> = { 1: 'SUELDO', 5: 'SUELDOS Y SALARIOS COMPACTADOS', 11: 'COMPENSACIÓN', 12: 'GRATIFICACIÓN' };
@@ -556,14 +703,17 @@ export class MovimientoFormulario {
       tipoNomina: this.tipoNomina() || 'P',
       fAlta: opc(this.fAlta()),
       fTerm: opc(this.fTerm()),
-      reemp: opc(this.reemp()),
+      reemp: this.esAlta() ? undefined : opc(this.reemp()),
+      sustituyePlaza: this.esAlta() ? this.sustituyePlaza() : undefined,
+      sustituidoRfc: this.esAlta() && this.sustituyePlaza() ? this.sustituido()?.rfc : undefined,
       horario: opc(this.horario()),
       hMat: opc(this.hMat()),
       hVes: opc(this.hVes()),
       tarj: this.tarj() ?? undefined,
       ctaBan: opc(this.ctaBan()),
       obs: opc(this.obs()),
-      documOk: this.documOk() || 'N',
+      // La licencia y la transferencia no capturan documentación: se consideran completas para poder validarlas.
+      documOk: this.esLicencia() || this.esTransferencia() ? 'S' : this.documOk() || 'N',
       percepciones: this.percepciones().filter((p) => p.cve > 0).map((p) => ({ cve: p.cve, importe: Number(p.importe) || 0 })),
     };
   }
@@ -579,12 +729,28 @@ export class MovimientoFormulario {
     if (!this.nombres().trim()) f.push('El nombre(s) no puede ir en blanco');
     if (!this.primerApellido().trim()) f.push('El primer apellido no puede ir en blanco');
     if (this.visible('ads') && !this.dependenciaId()) f.push('La dependencia no puede ir en blanco');
+    if (this.tipoMov() === 'T' && this.dependenciaId() && this.adscAnterior
+      && this.adscAnterior.dependenciaId === this.dependenciaId()
+      && (this.adscAnterior.direccionId ?? null) === (this.direccionId() ?? null)
+      && (this.adscAnterior.departamentoId ?? null) === (this.departamentoId() ?? null)) {
+      f.push('La nueva adscripción debe ser distinta a la anterior');
+    }
     if (this.visible('puesto') && !this.puestoClave()) f.push('El puesto no puede ir en blanco');
     if (this.visible('rango') && !this.rango()) f.push('El rango no puede ir en blanco');
     if (this.esAlta() && !this.tipCon()) f.push('El tipo de contrato no puede ir en blanco');
+    // El RFC (10 caracteres) es el usuario con el que se registra a la persona en saf al enviar la alta a nómina.
+    if (this.esAlta() && this.rfc().trim().length < 10) f.push('El RFC (10 caracteres) es obligatorio en una alta');
+    if (this.esAlta() && this.rfc().trim().length >= 10 && this.curp().trim().toUpperCase().slice(0, 10) !== this.rfc().trim().toUpperCase()) {
+      f.push('El RFC debe coincidir con los primeros 10 caracteres de la CURP');
+    }
     if (this.visible('tipoNomina') && !this.tipoNomina()) f.push('Selecciona el tipo de nómina');
-    if (this.visible('documOk') && !this.documOk()) f.push('Indica si la documentación está completa');
+    if (this.esAlta() && this.sustituyePlaza() && !this.sustituido()) f.push('Selecciona a la persona a la que sustituye');
     if (this.tipoMov() === 'B' && !this.fTerm()) f.push('La fecha de término es obligatoria en una baja');
+    if (this.esLicencia()) {
+      if (!this.fAlta()) f.push('La fecha de inicio de la licencia es obligatoria');
+      if (!this.fTerm()) f.push('La fecha de fin de la licencia es obligatoria');
+      if (this.fAlta() && this.fTerm() && this.fTerm() < this.fAlta()) f.push('La fecha de fin no puede ser anterior a la de inicio');
+    }
     return f;
   }
 
@@ -607,15 +773,18 @@ export class MovimientoFormulario {
       next: ({ creadas }) => {
         this.guardandoBajas.set(false);
         this.toast.success(`${creadas} baja(s) guardada(s) en el concentrado de la quincena.`);
-        this.selectorBajas()?.limpiar();
-        this.obsBaja.set('');
-        this.panelBajas()?.recargar();
+        window.location.assign('/movimientos');
       },
       error: (err: HttpErrorResponse) => {
         this.guardandoBajas.set(false);
         this.toast.error(err.error?.message ?? 'No se pudieron guardar las bajas.');
       },
     });
+  }
+
+  /** Deja el formulario como recién abierto: recarga la pantalla de captura. */
+  limpiar(): void {
+    window.location.assign('/movimientos/nuevo');
   }
 
   guardar(): void {
@@ -634,13 +803,13 @@ export class MovimientoFormulario {
       next: (m) => {
         this.enviando.set(false);
         this.toast.success('Registro salvado.');
-        if (!this.modoEdicion()) void this.router.navigate(['/movimientos', m.folio]);
-        else this.aplicar(m);
+        // Recarga completa de la página y regresa a la lista de movimientos.
+        window.location.assign('/movimientos');
       },
       error: (err: HttpErrorResponse) => {
         this.enviando.set(false);
         const msg = err.error?.message;
-        this.toast.error(Array.isArray(msg) ? msg[0] : (msg ?? 'No se pudo guardar el movimiento.'));
+        this.toast.error(Array.isArray(msg) ? msg.join(' · ') : (msg ?? 'No se pudo guardar el movimiento.'));
       },
     });
   }

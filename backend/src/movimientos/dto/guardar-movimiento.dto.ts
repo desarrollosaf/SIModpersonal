@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ValidateIf,
+  IsBoolean,
   ArrayMaxSize,
   IsArray,
   IsIn,
@@ -87,8 +88,8 @@ export class GuardarMovimientoDto {
   @IsInt()
   adsAnt?: number;
 
-  /** Obligatoria salvo en licencia (que no captura adscripción, puesto ni rango). */
-  @ValidateIf((o: GuardarMovimientoDto) => o.tipoMov !== 'L')
+  /** Obligatoria salvo en licencia y baja (que no capturan adscripción, puesto ni rango). */
+  @ValidateIf((o: GuardarMovimientoDto) => o.tipoMov !== 'L' && o.tipoMov !== 'B')
   @IsInt()
   @Min(1)
   dependenciaId: number;
@@ -103,13 +104,14 @@ export class GuardarMovimientoDto {
   @Min(1)
   departamentoId?: number;
 
-  @ValidateIf((o: GuardarMovimientoDto) => o.tipoMov !== 'L')
+  /** La licencia, la baja y la transferencia no capturan puesto ni rango. */
+  @ValidateIf((o: GuardarMovimientoDto) => o.tipoMov !== 'L' && o.tipoMov !== 'T' && o.tipoMov !== 'B')
   @IsString()
   @IsNotEmpty()
   @MaxLength(10)
   puestoClave: string;
 
-  @ValidateIf((o: GuardarMovimientoDto) => o.tipoMov !== 'L')
+  @ValidateIf((o: GuardarMovimientoDto) => o.tipoMov !== 'L' && o.tipoMov !== 'T' && o.tipoMov !== 'B')
   @IsInt()
   @Min(1)
   rango: number;
@@ -133,6 +135,17 @@ export class GuardarMovimientoDto {
   @IsString()
   @MaxLength(60)
   reemp?: string;
+
+  /** Alta que sustituye una plaza: RFC (N_Usuario) de la persona sustituida; el nombre y el puesto se toman de saf. */
+  @IsOptional()
+  @IsBoolean()
+  sustituyePlaza?: boolean;
+
+  @ValidateIf((o: GuardarMovimientoDto) => o.sustituyePlaza === true)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  sustituidoRfc?: string;
 
   @IsOptional()
   @IsIn(['O', 'E', 'V'])

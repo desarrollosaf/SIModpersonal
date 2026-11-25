@@ -16,7 +16,7 @@ import { TDireccion } from '../database/models/t-direccion.model';
 import { TDepartamento } from '../database/models/t-departamento.model';
 import { JwtAuthModule } from '../auth/jwt-auth.module';
 import { EmpleadosModule } from '../empleados/empleados.module';
-import { BajasModule } from '../bajas/bajas.module';
+import { SafModule } from '../saf/saf.module';
 import { MovimientosController } from './movimientos.controller';
 import { MovimientosService } from './movimientos.service';
 
@@ -37,7 +37,7 @@ import { MovimientosService } from './movimientos.service';
     SequelizeModule.forFeature([SUsuario, TDependencia, TDireccion, TDepartamento], 'external'),
     JwtAuthModule,
     EmpleadosModule,
-    BajasModule,
+    SafModule,
   ],
   controllers: [MovimientosController],
   providers: [MovimientosService],

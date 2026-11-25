@@ -3,7 +3,11 @@ import { Table, Column, Model, DataType } from 'sequelize-typescript';
 /** Nómina vigente (tabla EMPLEADO del sistema Progress). Solo lectura desde este módulo. */
 @Table({ tableName: 'empleados', underscored: true, timestamps: true })
 export class Empleado extends Model {
-  @Column({ type: DataType.STRING(18), primaryKey: true })
+  @Column({ type: DataType.INTEGER, primaryKey: true, autoIncrement: true })
+  declare id: number;
+
+  /** CURP: única. */
+  @Column({ type: DataType.STRING(18), allowNull: false, unique: true })
   declare curp: string;
 
   @Column({ type: DataType.STRING(14), allowNull: true })
@@ -15,8 +19,8 @@ export class Empleado extends Model {
   @Column({ type: DataType.INTEGER, allowNull: true, field: 'adscripcion_id' })
   declare adscripcionId: number | null;
 
-  @Column({ type: DataType.STRING(10), allowNull: true, field: 'puesto_clave' })
-  declare puestoClave: string | null;
+  @Column({ type: DataType.INTEGER, allowNull: true, field: 'puesto_id' })
+  declare puestoId: number | null;
 
   @Column({ type: DataType.SMALLINT, allowNull: true })
   declare rango: number | null;

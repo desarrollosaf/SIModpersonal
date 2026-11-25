@@ -1,0 +1,171 @@
+<section class="page">
+  <header class="page__header">
+    <div class="titulo-fila">
+      <app-regresar />
+      <h1>{{ meta()?.titulo ?? 'Catálogo' }}</h1>
+    </div>
+    @if (meta(); as m) {
+      <p>{{ m.descripcion }}</p>
+    }
+  </header>
+
+  @if (meta(); as m) {
+    <div class="card">
+      <div class="herramientas">
+        <input
+          type="search"
+          class="herramientas__buscar"
+          placeholder="Buscar…"
+          aria-label="Buscar"
+          [ngModel]="busqueda()"
+          (ngModelChange)="buscar($event)"
+        />
+        @for (f of camposFiltro(); track f.nombre) {
+          <label class="filtro">
+            <span>{{ f.etiqueta }}</span>
+            <app-select-busqueda [opciones]="opcionesFiltro(f)" [valor]="filtros()[f.nombre] ?? ''" (valorChange)="filtrar(f.nombre, $event)" />
+          </label>
+        }
+        <button type="button" class="btn btn--primary herramientas__nuevo" (click)="nuevo()">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span>Nuevo</span>
+        </button>
+      </div>
+
+      @if (error()) {
+        <p class="error">{{ error() }}</p>
+      }
+
+      <div class="tabla-wrap">
+        <table class="tabla">
+          <thead>
+            <tr>
+              @for (c of columnas(); track c.nombre) {
+                <th>{{ c.etiqueta }}</th>
+              }
+              <th class="acciones-col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (fila of filas(); track fila._id) {
+              <tr [class.inactiva]="inactiva(fila)">
+                @for (c of columnas(); track c.nombre) {
+                  <td [class.num]="c.tipo === 'decimal' || c.tipo === 'numero'">{{ mostrar(fila, c) }}</td>
+                }
+                <td class="acciones-col">
+                  <button type="button" class="icono" data-tip="Editar" aria-label="Editar" (click)="editar(fila)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3ZM14 7l3 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+                  @if (m.conBitacora) {
+                    <button type="button" class="icono" data-tip="Ver historial de cambios" aria-label="Ver historial de cambios" (click)="verHistorial(fila)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+                  }
+                  @if (m.borradoLogico) {
+                    @if (inactiva(fila)) {
+                      <button type="button" class="icono icono--ok" data-tip="Reactivar" aria-label="Reactivar" (click)="alternarActivo(fila)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 6 9 17l-5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+                    } @else {
+                      <button type="button" class="icono icono--aviso" data-tip="Desactivar" aria-label="Desactivar" (click)="alternarActivo(fila)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v8M6.4 6.6a8 8 0 1 0 11.2 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+                    }
+                  } @else {
+                    <button type="button" class="icono icono--peligro" data-tip="Eliminar" aria-label="Eliminar" (click)="eliminar(fila)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td class="vacio" [attr.colspan]="columnas().length + 1">{{ cargando() ? 'Cargando…' : 'Sin registros.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <app-paginador
+        [total]="total()"
+        [pagina]="pagina()"
+        [tamano]="tamano()"
+        (paginaChange)="pagina.set($event); cargar()"
+        (tamanoChange)="tamano.set($event); pagina.set(1); cargar()"
+      />
+    </div>
+  } @else if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+</section>
+
+@if (formAbierto() && meta(); as m) {
+  <div class="modal" role="dialog" aria-modal="true" (click)="cerrarForm()">
+    <form class="modal__caja" (click)="$event.stopPropagation()" (ngSubmit)="guardar()" novalidate>
+      <h2>{{ editando() ? 'Editar' : 'Nuevo' }} · {{ m.titulo }}</h2>
+      <div class="form-grid">
+        @for (c of m.campos; track c.nombre) {
+          <div class="campo" [class.campo--completo]="ancho(c)">
+            <span>{{ c.etiqueta }} @if (c.requerido) { <b class="req">*</b> }</span>
+            @switch (c.tipo) {
+              @case ('select') {
+                <app-select-busqueda [opciones]="opciones(c)" [valor]="datos()[c.nombre]" [deshabilitado]="!!editando() && c.soloAlta" (valorChange)="poner(c.nombre, $event)" />
+              }
+              @case ('bool') {
+                <app-select-busqueda [opciones]="SI_NO" [valor]="datos()[c.nombre]" (valorChange)="poner(c.nombre, $event)" />
+              }
+              @case ('texto') {
+                @if ((c.max ?? 0) >= 200) {
+                  <textarea class="mayus" rows="2" [maxLength]="c.max ?? 255" [ngModel]="datos()[c.nombre]" (ngModelChange)="poner(c.nombre, $event)" name="{{ c.nombre }}"></textarea>
+                } @else {
+                  <input type="text" class="mayus" [maxLength]="c.max ?? 255" [ngModel]="datos()[c.nombre]" (ngModelChange)="poner(c.nombre, $event)" name="{{ c.nombre }}" />
+                }
+              }
+              @default {
+                <input type="number" min="0" [step]="c.tipo === 'decimal' ? '0.01' : '1'" [disabled]="!!editando() && c.soloAlta" [ngModel]="datos()[c.nombre]" (ngModelChange)="poner(c.nombre, $event)" name="{{ c.nombre }}" />
+              }
+            }
+            @if (c.ayuda) {
+              <small>{{ c.ayuda }}</small>
+            }
+          </div>
+        }
+      </div>
+      @if (errores().length) {
+        <ul class="errores">
+          @for (e of errores(); track e) {
+            <li>{{ e }}</li>
+          }
+        </ul>
+      }
+      <div class="modal__acciones">
+        <button type="button" class="btn btn--outline" (click)="cerrarForm()">Cancelar</button>
+        <button type="submit" class="btn btn--primary" [disabled]="guardando()">
+          @if (guardando()) { <span class="spinner" aria-hidden="true"></span> }
+          <span>Guardar</span>
+        </button>
+      </div>
+    </form>
+  </div>
+}
+
+@if (historialDe(); as h) {
+  <div class="modal" role="dialog" aria-modal="true" (click)="historialDe.set(null)">
+    <div class="modal__caja modal__caja--ancha" (click)="$event.stopPropagation()">
+      <h2>Historial de cambios</h2>
+      <div class="tabla-wrap">
+        <table class="tabla">
+          <thead><tr><th>Fecha</th><th>Acción</th><th>Campo</th><th>Antes</th><th>Después</th><th>Usuario</th></tr></thead>
+          <tbody>
+            @for (r of historial(); track r.id) {
+              <tr>
+                <td>{{ r.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td>{{ r.accion }}</td>
+                <td>{{ nombreCampo(r) }}</td>
+                <td>{{ r.valor_anterior ?? '—' }}</td>
+                <td>{{ r.valor_nuevo ?? '—' }}</td>
+                <td>{{ r.usuario_rfc ?? '—' }}</td>
+              </tr>
+            } @empty {
+              <tr><td class="vacio" colspan="6">Sin cambios registrados.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="modal__acciones">
+        <button type="button" class="btn btn--outline" (click)="historialDe.set(null)">Cerrar</button>
+      </div>
+    </div>
+  </div>
+}

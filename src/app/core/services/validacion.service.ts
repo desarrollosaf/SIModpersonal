@@ -3,7 +3,8 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
-export type EstatusValidacion = 'capturada' | 'validada' | 'transmitida' | 'cancelada';
+/** Estatus de envío a nómina: 0 = pendiente (nómina aún no lo toma), 1 = enviado (nómina lo confirmó). */
+export type EstatusValidacion = 0 | 1;
 
 export interface FilaValidacion {
   origen: 'movimiento' | 'baja';
@@ -23,10 +24,22 @@ export interface FilaValidacion {
   documOk: string | null;
   estatus: EstatusValidacion;
   id: number | null;
+  /** Altas enviadas a nómina: si ya se registró a la persona en saf (s_usuario y s_users). */
+  saf: 'registrada' | 'pendiente' | 'error' | null;
+  safError: string | null;
+  /** Último motivo de rechazo de nómina (sigue pendiente). */
+  estatusMotivo: string | null;
+}
+
+export interface ResultadoSaf {
+  registradas: number;
+  yaExistian: number;
+  transferidas: number;
+  errores: { folio: string; mensaje: string }[];
 }
 
 export interface ConcentradoValidacion {
-  resumen: Record<EstatusValidacion, number>;
+  resumen: { pendiente: number; enviado: number };
   filas: FilaValidacion[];
 }
 
@@ -45,19 +58,12 @@ export class ValidacionService {
     return this.http.get<ConcentradoValidacion>(`${this.url}/pendientes`);
   }
 
-  validarPendientes(): Observable<{ movimientos: number; bajas: number; incompletos: number; quincenas: number }> {
-    return this.http.post<{ movimientos: number; bajas: number; incompletos: number; quincenas: number }>(`${this.url}/validar-pendientes`, {});
+  /** Altas enviadas a nómina que aún no se registran en saf. */
+  pendientesSaf(): Observable<{ pendientes: number }> {
+    return this.http.get<{ pendientes: number }>(`${this.url}/saf-pendientes`);
   }
 
-  enviarPendientes(): Observable<{ total: number; lotes: { lote: number; anio: number; noQna: number; total: number }[] }> {
-    return this.http.post<{ total: number; lotes: { lote: number; anio: number; noQna: number; total: number }[] }>(`${this.url}/enviar-pendientes`, {});
-  }
-
-  validar(anio: number, noQna: number): Observable<{ movimientos: number; bajas: number; incompletos: number }> {
-    return this.http.post<{ movimientos: number; bajas: number; incompletos: number }>(`${this.url}/validar`, { anio, noQna });
-  }
-
-  enviar(anio: number, noQna: number): Observable<{ lote: number; total: number; movimientos: number; bajas: number }> {
-    return this.http.post<{ lote: number; total: number; movimientos: number; bajas: number }>(`${this.url}/enviar`, { anio, noQna });
+  reintentarSaf(): Observable<ResultadoSaf> {
+    return this.http.post<ResultadoSaf>(`${this.url}/reintentar-saf`, {});
   }
 }

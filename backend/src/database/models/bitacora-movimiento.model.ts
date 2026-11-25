@@ -15,12 +15,15 @@ export class BitacoraMovimiento extends Model {
   @Column({ type: DataType.INTEGER, allowNull: true, field: 'lote_id' })
   declare loteId: number | null;
 
+  @Column({ type: DataType.INTEGER, allowNull: true, field: 'movimiento_id' })
+  declare movimientoId: number | null;
+
   /** Folio, cuando el movimiento es de la tabla movimientos. */
   @Column({ type: DataType.STRING(6), allowNull: true })
   declare folio: string | null;
 
   @Column({ type: DataType.STRING(20), allowNull: false })
-  declare accion: 'captura' | 'validacion' | 'cancelacion' | 'transferencia';
+  declare accion: 'captura' | 'validacion' | 'cancelacion' | 'transferencia' | 'saf';
 
   @Column({ type: DataType.STRING(12), allowNull: true, field: 'estatus_anterior' })
   declare estatusAnterior: string | null;

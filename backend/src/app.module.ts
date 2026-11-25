@@ -13,6 +13,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { CatalogosModule } from './catalogos/catalogos.module';
+import { CatalogosAdminModule } from './admin-catalogos/catalogos-admin.module';
 import { EmpleadosModule } from './empleados/empleados.module';
 import { MovimientosModule } from './movimientos/movimientos.module';
 import { BajasModule } from './bajas/bajas.module';
@@ -72,6 +73,7 @@ interface ConnectionConfig {
     }),
     AuthModule,
     CatalogosModule,
+    CatalogosAdminModule,
     EmpleadosModule,
     MovimientosModule,
     BajasModule,

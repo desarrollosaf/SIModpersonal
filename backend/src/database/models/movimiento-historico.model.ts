@@ -13,6 +13,9 @@ export class MovimientoHistorico extends Model {
   @Column({ type: DataType.BIGINT, allowNull: true, field: 'origen_id' })
   declare origenId: number | null;
 
+  @Column({ type: DataType.INTEGER, allowNull: true, field: 'movimiento_id' })
+  declare movimientoId: number | null;
+
   /** Folio del movimiento (altas, promociones, transferencias y licencias). */
   @Column({ type: DataType.STRING(6), allowNull: true })
   declare folio: string | null;

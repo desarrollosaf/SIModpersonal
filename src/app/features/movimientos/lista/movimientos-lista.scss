@@ -65,3 +65,11 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.vacio-qna {
+  display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin: 1rem 0 0.5rem; padding: 2.25rem 1rem;
+  text-align: center; border: 1.5px dashed var(--brand-border); border-radius: 14px; background: #fafafa;
+  &__icono { width: 44px; height: 44px; margin-bottom: 0.4rem; padding: 10px; border-radius: 50%; color: var(--brand-primary); background: var(--brand-primary-soft); }
+  h3 { margin: 0; font-size: 1.05rem; color: var(--brand-ink); }
+  p { margin: 0 0 0.85rem; color: var(--brand-muted); font-size: 0.9rem; }
+}

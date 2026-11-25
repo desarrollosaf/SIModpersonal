@@ -1,5 +1,7 @@
 import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { filter, map } from 'rxjs';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { InactivityService } from '../../core/services/inactivity.service';
 
@@ -21,7 +23,7 @@ const MOVIMIENTOS: NavItem = {
     { label: 'Captura de movimientos', route: '/movimientos/nuevo' },
     { label: 'Consulta individual', route: '/movimientos' },
     { label: 'Movimientos por periodo', route: '/consulta-periodo' },
-    { label: 'Validación y envío a nómina', route: '/validacion' },
+    { label: 'Estatus de envío a nómina', route: '/validacion' },
     { label: 'Bitácora e histórico', route: '/bitacora' },
   ],
 };
@@ -31,14 +33,25 @@ const CONSULTA: NavItem = {
   children: [
     { label: 'Consulta individual', route: '/movimientos' },
     { label: 'Movimientos por periodo', route: '/consulta-periodo' },
-    { label: 'Validación y envío a nómina', route: '/validacion' },
+    { label: 'Estatus de envío a nómina', route: '/validacion' },
     { label: 'Bitácora e histórico', route: '/bitacora' },
   ],
 };
 
 const ADMINISTRACION: NavItem = {
   label: 'Administración',
-  children: [{ label: 'Roles de usuario', route: '/administracion/roles' }],
+  children: [
+    { label: 'Roles de usuario', route: '/administracion/roles' },
+    { label: 'Puestos', route: '/administracion/catalogos/puestos' },
+    { label: 'Percepciones y deducciones', route: '/administracion/catalogos/percepciones' },
+    { label: 'Tabulador', route: '/administracion/catalogos/tabulador' },
+    { label: 'Versiones del tabulador', route: '/administracion/catalogos/tabulador-versiones' },
+    { label: 'Tipos de movimiento', route: '/administracion/catalogos/tipos-movimiento' },
+    { label: 'Subtipos de movimiento', route: '/administracion/catalogos/subtipos-movimiento' },
+    { label: 'Dependencias', route: '/administracion/catalogos/dependencias' },
+    { label: 'Direcciones', route: '/administracion/catalogos/direcciones' },
+    { label: 'Departamentos', route: '/administracion/catalogos/departamentos' },
+  ],
 };
 
 function buildNav(rol: string): NavItem[] {
@@ -63,6 +76,9 @@ function buildNav(rol: string): NavItem[] {
 })
 export class Shell implements OnInit, OnDestroy {
   protected readonly user;
+  /** Ruta actual: el botón Regresar no se muestra en el inicio. */
+  protected readonly url;
+  protected readonly enInicio;
   protected readonly nav;
 
   constructor(
@@ -71,6 +87,11 @@ export class Shell implements OnInit, OnDestroy {
     protected readonly inactivity: InactivityService,
   ) {
     this.user = this.authService.currentUser;
+    this.url = toSignal(
+      this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map(() => this.router.url)),
+      { initialValue: this.router.url },
+    );
+    this.enInicio = computed(() => /^\/(home)?([?#].*)?$/.test(this.url()));
     this.nav = computed(() => buildNav(this.user()?.rol ?? 'usuario'));
   }
 

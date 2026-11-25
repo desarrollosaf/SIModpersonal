@@ -9,11 +9,32 @@ export interface Percepcion {
   importe: number;
 }
 
+/** Datos del puesto actual de una persona, para pre-llenar una promoción. */
+export interface DatosPuesto {
+  puestoClave: string | null;
+  puesto: string | null;
+  nivel: number | null;
+  rango: number | null;
+  tipCon: string | null;
+  tipoNomina: string | null;
+  origen: string | null;
+  horario: string | null;
+  hMat: string | null;
+  hVes: string | null;
+  tarj: number | null;
+  ctaBan: string | null;
+  /** Percepciones registradas de la persona (nómina o su último movimiento). */
+  percepciones: { cve: number; importe: number }[];
+}
+
 export interface Movimiento {
   /** Las bajas del concentrado no tienen folio (vacío) y vienen con esBaja. */
   folio: string;
   esBaja?: boolean;
-  estatusBaja?: 'capturada' | 'validada' | 'transmitida';
+  estatusBaja?: 0 | 1;
+  /** Envío a nómina: 0 = pendiente, 1 = enviado. */
+  estatus?: 0 | 1;
+  estatusMotivo?: string | null;
   id?: number;
   fecMov: string;
   noQna: number;
@@ -31,6 +52,13 @@ export interface Movimiento {
   segundoApellido: string | null;
   sexo: string | null;
   dependenciaId: number | null;
+  /** Adscripción anterior (solo transferencia). */
+  dependenciaAntId?: number | null;
+  direccionAntId?: number | null;
+  departamentoAntId?: number | null;
+  dependenciaAnt?: string | null;
+  direccionAnt?: string | null;
+  departamentoAnt?: string | null;
   direccionId: number | null;
   departamentoId: number | null;
   adscripcion: string | null;
@@ -44,6 +72,10 @@ export interface Movimiento {
   fAlta: string | null;
   fTerm: string | null;
   reemp: string | null;
+  sustituyePlaza?: boolean;
+  sustituidoRfc?: string | null;
+  sustituidoNombre?: string | null;
+  sustituidoPuesto?: string | null;
   horario: string | null;
   hMat: string | null;
   hVes: string | null;
@@ -80,6 +112,8 @@ export interface GuardarMovimiento {
   fAlta?: string;
   fTerm?: string;
   reemp?: string;
+  sustituyePlaza?: boolean;
+  sustituidoRfc?: string;
   horario?: string;
   hMat?: string;
   hVes?: string;
@@ -128,6 +162,18 @@ export class MovimientosService {
 
   obtener(folio: string): Observable<Movimiento> {
     return this.http.get<Movimiento>(`${this.url}/${folio}`);
+  }
+
+  /** Puesto, nivel, rango, contratación y nómina actuales de la persona (promoción). */
+  datosPuesto(curp: string): Observable<DatosPuesto> {
+    return this.http.get<DatosPuesto>(`${this.url}/datos-puesto`, { params: { curp } });
+  }
+
+  /** Problemas con el RFC y la CURP de una alta: que no coincidan o que ya existan en saf. */
+  verificarIdentidad(rfc: string, curp: string, subtipo: string, folio?: string): Observable<{ problemas: string[] }> {
+    return this.http.get<{ problemas: string[] }>(`${this.url}/verificar-identidad`, {
+      params: { rfc, curp, subtipo, ...(folio ? { folio } : {}) },
+    });
   }
 
   siguienteFolio(anio?: string): Observable<{ folio: string }> {

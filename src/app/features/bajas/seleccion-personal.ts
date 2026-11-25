@@ -1,10 +1,15 @@
-import { Component, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, computed, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { HttpErrorResponse } from '@angular/common/http';
+import { Subject, Subscription, of } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, switchMap, tap } from 'rxjs/operators';
 import { BajasService, PersonalBaja } from '../../core/services/bajas.service';
 import { ToastService } from '../../core/services/toast.service';
 
-/** Búsqueda y selección múltiple de personal activo (saf.s_usuario) que todavía no tiene baja. */
+/**
+ * Búsqueda y selección de personal activo (saf.s_usuario) que todavía no tiene baja.
+ * Busca mientras se escribe (sin botón): espera un instante tras la última tecla y cancela
+ * la búsqueda anterior si se sigue escribiendo.
+ */
 @Component({
   selector: 'app-seleccion-personal',
   standalone: true,
@@ -12,36 +17,40 @@ import { ToastService } from '../../core/services/toast.service';
   styleUrl: './bajas.scss',
   template: `
     <div class="buscador">
-      <input type="text" placeholder="Nombre, RFC o CURP (mínimo 3 letras)" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)" (keyup.enter)="buscar()" />
-      <button type="button" class="btn btn--outline" [disabled]="buscando()" (click)="buscar()">{{ buscando() ? 'Buscando…' : 'Buscar' }}</button>
+      <input type="search" placeholder="Escribe el nombre, RFC o CURP…" [ngModel]="busqueda()" (ngModelChange)="escribir($event)" autocomplete="off" />
+      @if (buscando()) { <span class="buscador__estado">Buscando…</span> }
     </div>
-    @if (resultados().length) {
+    @if (lista().length) {
       <div class="tabla-wrap">
         <table class="tabla">
-          <thead><tr><th></th><th>RFC</th><th>Nombre</th><th>Puesto</th><th>Adscripción</th></tr></thead>
+          <thead><tr><th></th><th>RFC</th><th>Nombre</th><th>Puesto</th>@if (adscripcion()) {<th>Adscripción</th>}</tr></thead>
           <tbody>
-            @for (p of resultados(); track p.id) {
+            @for (p of lista(); track p.id) {
               <tr [class.seleccionada]="seleccion().has(p.id)">
-                <td><input type="checkbox" [checked]="seleccion().has(p.id)" (change)="alternar(p.id, $any($event.target).checked)" /></td>
+                <td><input type="checkbox" [checked]="seleccion().has(p.id)" (change)="alternar(p, $any($event.target).checked)" /></td>
                 <td>{{ p.rfc }}</td>
                 <td>{{ p.nombre }}</td>
                 <td>{{ p.puesto }}</td>
-                <td class="chica">{{ p.adscripcion }}</td>
+                @if (adscripcion()) {<td class="chica">{{ p.adscripcion }}</td>}
               </tr>
             }
           </tbody>
         </table>
       </div>
       @if (!unico()) { <p class="hint">{{ seleccion().size }} seleccionada(s)</p> }
-    } @else if (yaBuscado()) {
+    } @else if (yaBuscado() && !buscando()) {
       <p class="vacio">Sin resultados. Solo aparece el personal activo que todavía no tiene una baja registrada.</p>
+    } @else if (!buscando()) {
+      <p class="hint">Escribe al menos 2 letras para buscar.</p>
     }
   `,
 })
-export class SeleccionPersonal {
+export class SeleccionPersonal implements OnDestroy {
   /** Ids de s_usuario seleccionados. */
   readonly seleccionChange = output<number[]>();
   /** Con `unico` solo se puede elegir a una persona (promoción): se elige con un clic y se emite aquí. */
+  /** Muestra la columna con la adscripción de cada persona. */
+  readonly adscripcion = input(true);
   readonly unico = input(false);
   readonly elegido = output<PersonalBaja | null>();
 
@@ -50,34 +59,61 @@ export class SeleccionPersonal {
   protected readonly yaBuscado = signal(false);
   protected readonly resultados = signal<PersonalBaja[]>([]);
   protected readonly seleccion = signal<Set<number>>(new Set());
+  /** Lo ya elegido se conserva aunque la búsqueda siguiente no lo traiga. */
+  private readonly elegidas = signal<Map<number, PersonalBaja>>(new Map());
 
-  constructor(private readonly bajas: BajasService, private readonly toast: ToastService) {}
+  /** Elegidas que ya no están en los resultados (arriba) y los resultados. */
+  protected readonly lista = computed(() => {
+    const enResultados = new Set(this.resultados().map((p) => p.id));
+    const aparte = [...this.elegidas().values()].filter((p) => !enResultados.has(p.id));
+    return [...aparte, ...this.resultados()];
+  });
 
-  buscar(): void {
-    const q = this.busqueda().trim();
-    if (q.length < 3) {
-      this.toast.error('Escribe al menos 3 letras del nombre, RFC o CURP.');
-      return;
-    }
-    this.buscando.set(true);
-    this.bajas.personal(q).subscribe({
-      next: (r) => { this.resultados.set(r); this.yaBuscado.set(true); this.buscando.set(false); },
-      error: (err: HttpErrorResponse) => {
+  private readonly texto$ = new Subject<string>();
+  private readonly sub: Subscription;
+
+  constructor(private readonly bajas: BajasService, private readonly toast: ToastService) {
+    this.sub = this.texto$
+      .pipe(
+        debounceTime(300),
+        distinctUntilChanged(),
+        tap((q) => this.buscando.set(q.trim().length >= 2)),
+        switchMap((q) =>
+          q.trim().length < 2
+            ? of<PersonalBaja[]>([])
+            : this.bajas.personal(q.trim()).pipe(
+                catchError(() => {
+                  this.toast.error('No se pudo buscar.');
+                  return of<PersonalBaja[]>([]);
+                }),
+              ),
+        ),
+      )
+      .subscribe((r) => {
+        this.resultados.set(r);
+        this.yaBuscado.set(this.busqueda().trim().length >= 2);
         this.buscando.set(false);
-        this.toast.error(err.error?.message ?? 'No se pudo buscar.');
-      },
-    });
+      });
   }
 
-  alternar(id: number, marcado: boolean): void {
-    this.seleccion.update((s) => {
-      // En modo único, marcar a otra persona reemplaza la elección anterior.
-      const n = this.unico() ? new Set<number>() : new Set(s);
-      if (marcado) n.add(id); else n.delete(id);
-      return n;
-    });
-    this.seleccionChange.emit([...this.seleccion()]);
-    this.elegido.emit(this.resultados().find((p) => this.seleccion().has(p.id)) ?? null);
+  ngOnDestroy(): void {
+    this.sub.unsubscribe();
+  }
+
+  escribir(texto: string): void {
+    this.busqueda.set(texto);
+    this.texto$.next(texto);
+  }
+
+  alternar(p: PersonalBaja, marcado: boolean): void {
+    // En modo único, marcar a otra persona reemplaza la elección anterior.
+    const ids = this.unico() ? new Set<number>() : new Set(this.seleccion());
+    const personas = this.unico() ? new Map<number, PersonalBaja>() : new Map(this.elegidas());
+    if (marcado) { ids.add(p.id); personas.set(p.id, p); } else { ids.delete(p.id); personas.delete(p.id); }
+    this.seleccion.set(ids);
+    this.elegidas.set(personas);
+    this.seleccionChange.emit([...ids]);
+    this.elegido.emit([...personas.values()][0] ?? null);
   }
 
   /** Quita de la lista a las personas ya guardadas y vacía la selección. */
@@ -85,6 +121,7 @@ export class SeleccionPersonal {
     const marcados = this.seleccion();
     this.resultados.update((r) => r.filter((p) => !marcados.has(p.id)));
     this.seleccion.set(new Set());
+    this.elegidas.set(new Map());
     this.seleccionChange.emit([]);
   }
 }

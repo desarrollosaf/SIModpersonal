@@ -20,8 +20,10 @@ import { Movimiento } from '../../core/services/movimientos.service';
             <th>CURP</th>
             <th>Adscripción</th>
             <th>Puesto</th>
-            <th>Estado</th>
-            <th></th>
+            @if (mostrarEstado()) {
+              <th>Estado</th>
+            }
+            <th class="th-acc"></th>
           </tr>
         </thead>
         <tbody>
@@ -44,30 +46,37 @@ import { Movimiento } from '../../core/services/movimientos.service';
               <td class="mono">{{ m.curp }}</td>
               <td>{{ m.adscripcion }}</td>
               <td>{{ m.puesto }}</td>
+              @if (mostrarEstado()) {
               <td>
-                @if (m.esBaja) {
-                  <span class="estado" [class.estado--t]="m.estatusBaja === 'transmitida'" [class.estado--s]="m.estatusBaja === 'validada'" [class.estado--n]="m.estatusBaja === 'capturada'">
-                    {{ m.estatusBaja === 'transmitida' ? 'Enviada a nómina' : m.estatusBaja === 'validada' ? 'Validada' : 'Capturada' }}
-                  </span>
-                } @else if (m.documOk === 'T') {
-                  <span class="estado estado--t">Transmitido</span>
-                } @else if (m.documOk === 'S') {
-                  <span class="estado estado--s">Doc. completa</span>
+                @if (m.estatus === 1) {
+                  <span class="estado estado--t">Enviado a nómina (1)</span>
                 } @else {
-                  <span class="estado estado--n">Doc. incompleta</span>
+                  <span class="estado estado--s" [title]="m.estatusMotivo || ''">Pendiente por enviar (0)</span>
                 }
               </td>
+              }
               <td class="acciones">
                 @if (m.esBaja) {
-                  <a routerLink="/validacion" class="ver">Validación</a>
+                  <a routerLink="/validacion" class="accion" title="Ir a Estatus de envío a nómina">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 6 9 17l-5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <span>Validación</span>
+                  </a>
+                } @else if (m.transmitido) {
+                  <a [routerLink]="['/movimientos', m.folio]" class="accion accion--ver" title="Consultar el movimiento (ya transmitido, no se puede modificar)">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12c1.7-3 5-7 9-7s7.3 4 9 7c-1.7 3-5 7-9 7s-7.3-4-9-7Z" stroke="currentColor" stroke-width="1.7" /><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.7" /></svg>
+                    <span>Ver</span>
+                  </a>
                 } @else {
-                  <a [routerLink]="['/movimientos', m.folio]" class="ver">{{ m.documOk === 'T' ? 'Ver' : 'Abrir' }}</a>
+                  <a [routerLink]="['/movimientos', m.folio]" class="accion" title="Abrir el movimiento para consultarlo o modificarlo">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3ZM14 7l3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <span>Abrir</span>
+                  </a>
                 }
               </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="10" class="vacio">Sin movimientos para los filtros elegidos.</td>
+              <td [attr.colspan]="mostrarEstado() ? 10 : 9" class="vacio">Sin movimientos para los filtros elegidos.</td>
             </tr>
           }
         </tbody>
@@ -93,11 +102,22 @@ import { Movimiento } from '../../core/services/movimientos.service';
     .chip--L { background: #efe6f7; color: #5b2a86; }
     .estado { font-size: 0.74rem; font-weight: 600; }
     .estado--t { color: #3b6b12; } .estado--s { color: #2c4a9a; } .estado--n { color: #8a5a00; }
-    .ver { font-weight: 600; color: var(--brand-primary); text-decoration: none; }
+    .th-acc { width: 1%; }
+    .acciones { white-space: nowrap; text-align: right; }
+    .accion {
+      display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+      color: var(--brand-primary); text-decoration: none !important; border: 1.5px solid var(--brand-primary-soft); background: var(--brand-primary-soft);
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+      svg { width: 15px; height: 15px; }
+      &:hover { background: var(--brand-primary); border-color: var(--brand-primary); color: #fff; }
+    }
+    .accion--ver { color: var(--brand-ink); background: #f4f6f5; border-color: var(--brand-border); &:hover { background: var(--brand-ink); border-color: var(--brand-ink); color: #fff; } }
     .vacio { padding: 2rem; text-align: center; color: var(--brand-muted); }
   `,
 })
 export class TablaMovimientos {
   readonly movimientos = input<Movimiento[]>([]);
+  /** Muestra la columna con el estado de la documentación / envío. */
+  readonly mostrarEstado = input(true);
   readonly abrir = output<string>();
 }

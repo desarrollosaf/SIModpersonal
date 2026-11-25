@@ -10,6 +10,10 @@ export class MovimientoBitacora extends Model {
   @Column({ type: DataType.BIGINT, primaryKey: true, autoIncrement: true })
   declare id: number;
 
+  @Column({ type: DataType.INTEGER, allowNull: true, field: 'movimiento_id' })
+  declare movimientoId: number | null;
+
+  /** Folio al momento del registro (se conserva aunque el movimiento se elimine). */
   @Column({ type: DataType.STRING(6), allowNull: false })
   declare folio: string;
 

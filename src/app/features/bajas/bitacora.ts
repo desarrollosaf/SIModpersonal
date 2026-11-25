@@ -4,7 +4,9 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ToastService } from '../../core/services/toast.service';
 import { BajasService, RegistroBitacora, RegistroHistorico } from '../../core/services/bajas.service';
+import { OpcionSel, SelectBusqueda } from '../../shared/select-busqueda/select-busqueda';
 import { QUINCENAS } from './quincenas';
+import { Regresar } from '../../shared/regresar/regresar';
 
 const TAMANO = 50;
 
@@ -12,12 +14,14 @@ const TAMANO = 50;
 @Component({
   selector: 'app-bitacora',
   standalone: true,
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, SelectBusqueda, Regresar],
   templateUrl: './bitacora.html',
   styleUrl: './bajas.scss',
 })
 export class Bitacora implements OnInit {
   protected readonly quincenas = QUINCENAS;
+  protected readonly opcQuincenas: OpcionSel[] = [{ valor: null, etiqueta: 'Todas' }, ...QUINCENAS.map((q) => ({ valor: q.numero, etiqueta: q.etiqueta }))];
+  protected readonly opcAcciones: OpcionSel[] = [{ valor: '', etiqueta: 'Todas' }, { valor: 'captura', etiqueta: 'Captura' }, { valor: 'validacion', etiqueta: 'Validación' }, { valor: 'cancelacion', etiqueta: 'Cancelación' }, { valor: 'transferencia', etiqueta: 'Transferencia' }]
   protected readonly vista = signal<'bitacora' | 'historico'>('bitacora');
   protected readonly anio = signal<number | null>(new Date().getFullYear());
   protected readonly noQna = signal<number | null>(null);

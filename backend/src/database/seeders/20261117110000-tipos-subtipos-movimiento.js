@@ -38,9 +38,13 @@ module.exports = {
       'cat_tipos_movimiento',
       TIPOS.map(([clave, nombre]) => ({ clave, nombre, created_at: now, updated_at: now })),
     );
+    // Los subtipos se ligan al tipo por su id numerico (tipo_movimiento_id); `tipo` queda como codigo de consulta.
+    const [tipos] = await queryInterface.sequelize.query('SELECT id, clave FROM cat_tipos_movimiento');
+    const idDeTipo = new Map(tipos.map((t) => [t.clave, t.id]));
     await queryInterface.bulkInsert(
       'cat_subtipos_movimiento',
       SUBTIPOS.map(([tipo, clave, nombre]) => ({
+        tipo_movimiento_id: idDeTipo.get(tipo),
         tipo,
         clave,
         nombre,

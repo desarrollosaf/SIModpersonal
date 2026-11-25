@@ -7,8 +7,10 @@ import { Asignacion, Rol, RolesService, UsuarioBusqueda } from '../../../core/se
 import { ToastService } from '../../../core/services/toast.service';
 import { TarjetaRegistro } from '../../../shared/tarjetas/tarjeta-registro';
 import { TonoTarjeta } from '../../../shared/tarjetas/tarjeta-solicitud';
+import { OpcionSel, SelectBusqueda } from '../../../shared/select-busqueda/select-busqueda';
 import { Paginador } from '../../../shared/tarjetas/paginador';
 import { ListaPaginada } from '../../../shared/tarjetas/lista-paginada';
+import { Regresar } from '../../../shared/regresar/regresar';
 
 const ROL_USUARIO = 'usuario';
 
@@ -24,7 +26,7 @@ const TONO_POR_ROL: Record<string, TonoTarjeta | 'primario'> = {
 @Component({
   selector: 'app-roles-asignacion',
   standalone: true,
-  imports: [FormsModule, TarjetaRegistro, Paginador],
+  imports: [FormsModule, TarjetaRegistro, Paginador, SelectBusqueda, Regresar],
   templateUrl: './roles.html',
   styleUrl: './roles.scss',
 })
@@ -47,6 +49,8 @@ export class RolesAsignacion {
 
   /** Filtro de la lista por clave de rol ('' = todos). */
   protected readonly filtroRol = signal('');
+  protected readonly opcRolesAsignables = computed<OpcionSel[]>(() => this.rolesAsignables().map((r) => ({ valor: r.id, etiqueta: r.nombre })));
+  protected readonly opcRolesFiltro = computed<OpcionSel[]>(() => [{ valor: '', etiqueta: 'Todos los roles' }, ...this.roles().map((r) => ({ valor: r.clave, etiqueta: r.nombre }))]);
   private readonly asignacionesFiltradas = computed(() => {
     const rol = this.filtroRol();
     return rol ? this.asignaciones().filter((a) => a.rol.clave === rol) : this.asignaciones();

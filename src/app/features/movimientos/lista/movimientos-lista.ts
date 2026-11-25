@@ -6,13 +6,15 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { AuthService } from '../../../core/services/auth.service';
 import { Movimiento, MovimientosService } from '../../../core/services/movimientos.service';
 import { QUINCENAS, quincenaActual } from '../../bajas/quincenas';
+import { OpcionSel, SelectBusqueda } from '../../../shared/select-busqueda/select-busqueda';
 import { Paginador } from '../../../shared/tarjetas/paginador';
 import { TablaMovimientos } from '../../../shared/tabla-movimientos/tabla-movimientos';
+import { Regresar } from '../../../shared/regresar/regresar';
 
 @Component({
   selector: 'app-movimientos-lista',
   standalone: true,
-  imports: [RouterLink, FormsModule, Paginador, TablaMovimientos],
+  imports: [RouterLink, FormsModule, Paginador, TablaMovimientos, SelectBusqueda, Regresar],
   templateUrl: './movimientos-lista.html',
   styleUrl: './movimientos-lista.scss',
 })
@@ -28,6 +30,8 @@ export class MovimientosLista implements OnDestroy {
   protected readonly tipoMov = signal('');
   protected readonly anio = signal(String(new Date().getFullYear()).slice(2));
   protected readonly quincenas = QUINCENAS;
+  protected readonly opcTipos: OpcionSel[] = [{ valor: '', etiqueta: 'Todos los tipos' }, { valor: 'A', etiqueta: 'Altas' }, { valor: 'B', etiqueta: 'Bajas' }, { valor: 'P', etiqueta: 'Promociones' }, { valor: 'T', etiqueta: 'Transferencias' }, { valor: 'L', etiqueta: 'Licencias' }];
+  protected readonly opcQuincenas: OpcionSel[] = [{ valor: 0, etiqueta: 'Todas las quincenas' }, ...QUINCENAS.map((q) => ({ valor: q.numero, etiqueta: q.etiqueta }))];
   /** Por defecto se muestran los movimientos de la quincena en curso (0 = todas). */
   protected readonly quincena = signal(quincenaActual());
   protected readonly puedeCapturar;
@@ -49,6 +53,16 @@ export class MovimientosLista implements OnDestroy {
 
   ngOnDestroy(): void {
     this.sub.unsubscribe();
+  }
+
+  protected etiquetaQuincena(): string {
+    return QUINCENAS.find((q) => q.numero === this.quincena())?.etiqueta ?? '';
+  }
+
+  /** Quita el filtro de quincena para ver todo el año. */
+  verTodas(): void {
+    this.quincena.set(0);
+    this.cambiarFiltro();
   }
 
   buscar(texto: string): void {

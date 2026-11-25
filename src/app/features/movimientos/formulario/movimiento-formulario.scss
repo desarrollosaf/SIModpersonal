@@ -10,6 +10,7 @@
   &__header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 1.25rem;
     h1 { margin: 0; font-size: 1.4rem; color: var(--brand-ink); }
   }
@@ -211,3 +212,11 @@
 }
 
 .percepciones .partida { font-variant-numeric: tabular-nums; color: var(--brand-muted); font-size: 0.85rem; }
+
+.avisos-identidad { margin: 0 0 1rem; padding: 0.6rem 1rem 0.6rem 1.6rem; border-radius: 10px; background: #fdecea; color: #8f1f19; font-size: 0.85rem; li { margin: 0.15rem 0; } }
+
+.campo--full { grid-column: 1 / -1; }
+.adscripcion-actual { margin-top: 1rem; input[readonly] { opacity: 0.85; cursor: default; text-overflow: ellipsis; } }
+
+.check { display: flex; align-items: center; gap: 0.55rem; cursor: pointer; font-weight: 600; input { width: 18px; height: 18px; accent-color: var(--brand-primary); } }
+.campo--dos { grid-column: span 2; }

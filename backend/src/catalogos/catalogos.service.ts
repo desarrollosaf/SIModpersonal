@@ -52,7 +52,7 @@ export class CatalogosService {
   async listarDepartamentos(direccionId: number) {
     const filas = await this.departamentos.findAll({
       where: { Estado: 1, id_Direccion: direccionId },
-      order: [['Nombre', 'ASC']],
+      order: [['c_presup', 'ASC']],
     });
     // Departamento: nombre completo + clave presupuestal, ej. "11040 - UNIDAD DE ASISTENCIA SOCIAL".
     return filas.map((f) => ({

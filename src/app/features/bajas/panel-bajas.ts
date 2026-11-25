@@ -16,27 +16,26 @@ import { Baja, BajasService, Concentrado } from '../../core/services/bajas.servi
     <div class="encabezado">
       <span class="hint">Quincena {{ noQna() }} / {{ anio() }}</span>
       <div class="chips">
-        <span class="chip chip--capturada">Capturadas {{ resumen().capturada }}</span>
-        <span class="chip chip--validada">Validadas {{ resumen().validada }}</span>
-        <span class="chip chip--transmitida">Transmitidas {{ resumen().transmitida }}</span>
-        <span class="chip chip--cancelada">Canceladas {{ resumen().cancelada }}</span>
+        <span class="chip chip--pendiente">Pendientes por enviar {{ resumen().pendiente }}</span>
+        <span class="chip chip--enviado">Enviadas {{ resumen().enviado }}</span>
       </div>
     </div>
 
     @if (datos()?.bajas?.length) {
       <div class="tabla-wrap">
         <table class="tabla">
-          <thead><tr><th>RFC</th><th>Nombre</th><th>Puesto</th><th>Adscripción</th><th>Motivo</th><th>Fecha</th><th>Estatus</th><th></th></tr></thead>
+          <thead><tr><th>Folio</th><th>RFC</th><th>Nombre</th><th>Puesto</th><th>Adscripción</th><th>Motivo</th><th>Fecha</th><th>Estatus</th><th></th></tr></thead>
           <tbody>
             @for (b of datos()!.bajas; track b.id) {
-              <tr [class.cancelada]="b.estatus === 'cancelada'">
+              <tr>
+                <td class="folio">{{ b.folio ? b.folio.slice(0, 4) + '-' + b.folio.slice(4) : '—' }}</td>
                 <td>{{ b.rfc }}</td>
                 <td>{{ b.nombre }}</td>
                 <td>{{ b.puesto }}</td>
                 <td class="chica">{{ b.adscripcion }}</td>
                 <td>{{ b.motivo }}</td>
                 <td>{{ b.fechaBaja }}</td>
-                <td><span class="chip chip--{{ b.estatus }}">{{ b.estatus }}</span></td>
+                <td><span class="chip" [class.chip--enviado]="b.estatus === 1" [class.chip--pendiente]="b.estatus === 0">{{ b.estatus === 1 ? '1 · enviada' : '0 · pendiente' }}</span></td>
                 <td>
                   @if (puedeCancelar(b)) {
                     <button type="button" class="quitar" aria-label="Cancelar baja" (click)="cancelar(b)">✕</button>
@@ -51,10 +50,10 @@ import { Baja, BajasService, Concentrado } from '../../core/services/bajas.servi
       <p class="vacio">{{ cargando() ? 'Cargando…' : 'No hay bajas capturadas en esta quincena.' }}</p>
     }
 
-    @if (resumen().capturada + resumen().validada > 0) {
+    @if (resumen().pendiente > 0) {
       <p class="hint">
-        La validación y el envío a nómina se hacen en
-        <a routerLink="/validacion">Validación y envío a nómina</a>.
+        El sistema de nómina toma solo las bajas pendientes por enviar. Consulta su estatus en
+        <a routerLink="/validacion">Estatus de envío a nómina</a>.
       </p>
     }
   `,
@@ -68,7 +67,7 @@ export class PanelBajas {
   protected readonly datos = signal<Concentrado | null>(null);
   private readonly puedeCapturar: boolean;
 
-  protected readonly resumen = computed(() => this.datos()?.resumen ?? { capturada: 0, validada: 0, transmitida: 0, cancelada: 0 });
+  protected readonly resumen = computed(() => this.datos()?.resumen ?? { pendiente: 0, enviado: 0 });
 
   constructor(
     private readonly bajas: BajasService,
@@ -97,7 +96,7 @@ export class PanelBajas {
   }
 
   puedeCancelar(b: Baja): boolean {
-    return this.puedeCapturar && (b.estatus === 'capturada' || b.estatus === 'validada');
+    return this.puedeCapturar && b.estatus === 0;
   }
 
   cancelar(b: Baja): void {

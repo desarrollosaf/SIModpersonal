@@ -1,6 +1,9 @@
 <section class="page">
   <header class="page__header">
-    <h1>Bitácora e histórico de movimientos</h1>
+    <div class="titulo-fila">
+      <app-regresar />
+      <h1>Bitácora e histórico de movimientos</h1>
+    </div>
     <p>La bitácora registra todo lo que se hace con los movimientos. El histórico guarda una copia de lo transferido a nómina; ninguno se puede modificar.</p>
   </header>
 
@@ -17,12 +20,7 @@
       </label>
       <label class="campo">
         <span>Quincena</span>
-        <select [ngModel]="noQna()" (ngModelChange)="noQna.set($event)">
-          <option [ngValue]="null">Todas</option>
-          @for (q of quincenas; track q.numero) {
-            <option [ngValue]="q.numero">{{ q.etiqueta }}</option>
-          }
-        </select>
+        <app-select-busqueda [opciones]="opcQuincenas" [valor]="noQna()" (valorChange)="noQna.set($event)" />
       </label>
       <label class="campo">
         <span>RFC</span>
@@ -31,13 +29,7 @@
       @if (vista() === 'bitacora') {
         <label class="campo">
           <span>Acción</span>
-          <select [ngModel]="accion()" (ngModelChange)="accion.set($event)">
-            <option value="">Todas</option>
-            <option value="captura">Captura</option>
-            <option value="validacion">Validación</option>
-            <option value="cancelacion">Cancelación</option>
-            <option value="transferencia">Transferencia</option>
-          </select>
+          <app-select-busqueda [opciones]="opcAcciones" [valor]="accion()" (valorChange)="accion.set($event)" />
         </label>
       }
     </div>

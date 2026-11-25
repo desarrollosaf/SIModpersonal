@@ -2,7 +2,12 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectConnection, InjectModel } from '@nestjs/sequelize';
 import { Op, Transaction } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
-import { BajaTemporal, EstatusBaja } from '../database/models/baja-temporal.model';
+import { Movimiento } from '../database/models/movimiento.model';
+import { MovimientosService } from '../movimientos/movimientos.service';
+import { GuardarMovimientoDto } from '../movimientos/dto/guardar-movimiento.dto';
+
+/** 0 = pendiente de enviar a nómina, 1 = enviada. */
+export type EstatusBaja = 0 | 1;
 import { LoteNomina } from '../database/models/lote-nomina.model';
 import { MovimientoHistorico } from '../database/models/movimiento-historico.model';
 import { BitacoraMovimiento } from '../database/models/bitacora-movimiento.model';
@@ -13,9 +18,6 @@ import { TDireccion } from '../database/models/t-direccion.model';
 import { TDepartamento } from '../database/models/t-departamento.model';
 import { fechaHoyMexico } from '../common/fecha-mexico.util';
 import { CrearBajasDto } from './dto/bajas.dto';
-
-/** Estatus que impiden volver a dar de baja a la misma persona. */
-const ESTATUS_ACTIVOS: EstatusBaja[] = ['capturada', 'validada', 'transmitida'];
 
 /**
  * s_usuario guarda el nombre completo en Nombre como "PATERNO MATERNO NOMBRES". Si trae los apellidos en
@@ -43,7 +45,8 @@ const nombreCompleto = (u: SUsuario) =>
 export class BajasService {
   constructor(
     @InjectConnection() private readonly sequelize: Sequelize,
-    @InjectModel(BajaTemporal) private readonly bajas: typeof BajaTemporal,
+    @InjectModel(Movimiento) private readonly movs: typeof Movimiento,
+    private readonly movimientosSvc: MovimientosService,
     @InjectModel(LoteNomina) private readonly lotes: typeof LoteNomina,
     @InjectModel(MovimientoHistorico) private readonly historico: typeof MovimientoHistorico,
     @InjectModel(BitacoraMovimiento) private readonly bitacora: typeof BitacoraMovimiento,
@@ -66,11 +69,11 @@ export class BajasService {
   /** Personal activo de saf.s_usuario que todavía no tiene una baja capturada, validada o transmitida. */
   async buscarPersonal(q: string, dependencia?: number, limite = 30) {
     const t = (q ?? '').trim();
-    if (t.length < 3 && !dependencia) return [];
+    if (t.length < 2 && !dependencia) return [];
 
     const where: Record<string | symbol, unknown> = { Estado: 1 };
     if (dependencia) where.id_Dependencia = dependencia;
-    if (t.length >= 3) {
+    if (t.length >= 2) {
       const mayus = t.toUpperCase();
       where[Op.or] = [
         { N_Usuario: { [Op.like]: `${mayus}%` } },
@@ -87,9 +90,9 @@ export class BajasService {
     });
     if (!filas.length) return [];
 
-    const ocupados = await this.bajas.findAll({
+    const ocupados = await this.movs.findAll({
       attributes: ['rfc'],
-      where: { rfc: { [Op.in]: filas.map((f) => f.N_Usuario) }, estatus: { [Op.in]: ESTATUS_ACTIVOS } },
+      where: { tipoMov: 'B', rfc: { [Op.in]: filas.map((f) => f.N_Usuario) } },
     });
     const bloqueados = new Set(ocupados.map((o) => o.rfc));
     const disponibles = filas.filter((f) => !bloqueados.has(f.N_Usuario)).slice(0, limite);
@@ -111,8 +114,11 @@ export class BajasService {
 
   // ------------------------------------------------------------------- captura
 
+  /**
+   * Cada baja es un movimiento más de la tabla movimientos: recibe su folio único de la misma serie que
+   * las altas, promociones, transferencias y licencias, y ahí queda el historial de la persona.
+   */
   async crear(dto: CrearBajasDto, usuarioRfc: string) {
-    const anio = dto.anio ?? Number(fechaHoyMexico().slice(0, 4));
     const motivo = await this.subtipos.findOne({ where: { tipo: 'B', clave: dto.subtipo } });
     if (!motivo) throw new BadRequestException('Motivo de baja inexistente');
 
@@ -121,225 +127,136 @@ export class BajasService {
     if (personas.length !== ids.length) {
       throw new BadRequestException('Alguna de las personas seleccionadas no existe o ya no está activa');
     }
+    const sinCurp = personas.filter((p) => !p.curp || p.curp.length < 18);
+    if (sinCurp.length) {
+      throw new BadRequestException(`No tienen CURP completa en la plantilla: ${sinCurp.map((p) => nombreCompleto(p)).join(', ')}`);
+    }
+    const yaEnBaja = await this.movs.findAll({ where: { tipoMov: 'B', rfc: { [Op.in]: personas.map((p) => p.N_Usuario) } } });
+    if (yaEnBaja.length) {
+      throw new ConflictException(`Ya tienen una baja registrada: ${yaEnBaja.map((b) => `${b.nombre} (${b.rfc})`).join(', ')}`);
+    }
 
-    return this.sequelize.transaction(async (t) => {
-      const yaEnBaja = await this.bajas.findAll({
-        where: { rfc: { [Op.in]: personas.map((p) => p.N_Usuario) }, estatus: { [Op.in]: ESTATUS_ACTIVOS } },
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-      });
-      if (yaEnBaja.length) {
-        throw new ConflictException(
-          `Ya tienen una baja registrada: ${yaEnBaja.map((b) => `${b.nombre} (${b.rfc})`).join(', ')}`,
-        );
-      }
-
-      const creadas: BajaTemporal[] = [];
-      for (const p of personas) {
-        const baja = await this.bajas.create(
-          {
-            anio,
-            noQna: dto.noQna,
-            sUsuarioId: p.id_Usuario,
-            rfc: p.N_Usuario,
-            curp: p.curp,
-            nombre: nombreCompleto(p),
-            puesto: p.Puesto,
-            dependenciaId: p.id_Dependencia,
-            direccionId: p.id_Direccion,
-            departamentoId: p.id_Departamento,
-            subtipo: dto.subtipo,
-            fechaBaja: dto.fechaBaja,
-            observaciones: dto.observaciones?.trim() || null,
-            estatus: 'capturada',
-            creadoPor: usuarioRfc,
-          },
-          { transaction: t },
-        );
-        creadas.push(baja);
-        await this.registrar(t, {
-          entidadId: baja.id,
-          accion: 'captura',
-          estatusNuevo: 'capturada',
-          anio,
+    let creadas = 0;
+    for (const p of personas) {
+      const partes = partesNombre(p);
+      const mov = await this.movimientosSvc.crear(
+        {
+          fecMov: dto.fechaBaja,
           noQna: dto.noQna,
-          rfcPersonal: baja.rfc,
-          detalle: { subtipo: dto.subtipo, fechaBaja: dto.fechaBaja, nombre: baja.nombre },
-          usuarioRfc,
-        });
-      }
-      return { creadas: creadas.length };
-    });
+          tipoMov: 'B',
+          subtipoMov: dto.subtipo,
+          curp: p.curp,
+          rfc: p.N_Usuario,
+          nombres: partes.nombres,
+          primerApellido: partes.primerApellido,
+          segundoApellido: partes.segundoApellido || undefined,
+          dependenciaId: p.id_Dependencia ?? undefined,
+          direccionId: p.id_Direccion ?? undefined,
+          departamentoId: p.id_Departamento ?? undefined,
+          tipoNomina: 'P',
+          fTerm: dto.fechaBaja,
+          obs: dto.observaciones?.trim() || undefined,
+          // La baja se captura con su documentación completa: queda lista para validar.
+          documOk: 'S',
+          percepciones: [],
+        } as unknown as GuardarMovimientoDto,
+        usuarioRfc,
+      );
+      creadas++;
+      await this.bitacora.create({
+        tipoMov: 'B', movimientoId: mov.id, folio: mov.folio, accion: 'captura', estatusNuevo: 'capturada', anio: 2000 + Number(mov.folio.slice(4, 6)),
+        noQna: dto.noQna, rfcPersonal: p.N_Usuario, usuarioRfc,
+        detalle: { folio: mov.folio, subtipo: dto.subtipo, fechaBaja: dto.fechaBaja, nombre: mov.nombre },
+      });
+    }
+    return { creadas };
   }
 
   // ----------------------------------------------------------------- concentrado
 
-  async listar(anio: number, noQna: number, estatus?: string) {
-    const filas = await this.bajas.findAll({
-      where: { anio, noQna, ...(estatus ? { estatus } : {}) },
-      order: [['nombre', 'ASC']],
-    });
-    const resumen: Record<string, number> = { capturada: 0, validada: 0, transmitida: 0, cancelada: 0 };
-    for (const f of filas) resumen[f.estatus] = (resumen[f.estatus] ?? 0) + 1;
-    return { resumen, bajas: await this.conDescripciones(filas) };
+  private estatusDe(m: Movimiento): EstatusBaja {
+    return m.estatus;
   }
 
-  /**
-   * Bajas del concentrado con la forma de una fila de la consulta de movimientos (sin folio), para
-   * mostrarlas junto a los movimientos. Se excluyen las canceladas. Los filtros son los de la consulta.
-   */
-  async paraConsulta(f: { anio?: string; qnaInicial?: number; qnaFinal?: number; q?: string }, tomar: number) {
-    const aa = f.anio ?? fechaHoyMexico().slice(2, 4);
-    const and: Record<string | symbol, unknown>[] = [{ anio: 2000 + Number(aa), estatus: { [Op.ne]: 'cancelada' } }];
-    if (f.qnaInicial) and.push({ noQna: { [Op.gte]: f.qnaInicial } });
-    if (f.qnaFinal) and.push({ noQna: { [Op.lte]: f.qnaFinal } });
-    const q = f.q?.trim();
-    if (q) {
-      const t = q.toUpperCase();
-      and.push({
-        [Op.or]: [{ nombre: { [Op.like]: `%${q}%` } }, { curp: { [Op.like]: `${t}%` } }, { rfc: { [Op.like]: `${t}%` } }],
-      });
-    }
-    const { rows, count } = await this.bajas.findAndCountAll({
-      where: { [Op.and]: and },
-      order: [['fechaBaja', 'DESC'], ['id', 'DESC']],
-      limit: tomar,
+  private async porQuincena(anio: number, noQna: number) {
+    const aa = String(anio).slice(2);
+    return this.movs.findAll({
+      where: { tipoMov: 'B', noQna, [Op.and]: [this.sequelize.where(this.sequelize.fn('substr', this.sequelize.col('folio'), 5, 2), aa)] },
+      order: [['nombre', 'ASC']],
     });
-    const detalle = await this.conDescripciones(rows);
-    return {
-      count,
-      rows: detalle.map((b) => ({
-        id: b.id,
-        esBaja: true,
-        estatusBaja: b.estatus,
-        folio: '',
-        fecMov: b.fechaBaja,
-        noQna: b.noQna,
-        tipoMov: 'B',
-        subtipoMov: b.subtipo,
-        tipMov: `B${b.subtipo}`,
-        tipoMovNombre: 'BAJA',
-        subtipoMovNombre: b.motivo,
-        curp: b.curp ?? '',
-        rfc: b.rfc,
-        nombre: b.nombre,
-        adscripcion: b.adscripcion,
-        puesto: b.puesto,
-        nivel: null,
-        documOk: b.estatus === 'transmitida' ? 'T' : 'S',
-        transmitido: b.estatus === 'transmitida',
-      })),
-    };
+  }
+
+  async listar(anio: number, noQna: number, estatus?: string) {
+    const todas = await this.porQuincena(anio, noQna);
+    const filas = estatus === undefined || estatus === '' ? todas : todas.filter((m) => this.estatusDe(m) === Number(estatus));
+    const resumen = { pendiente: 0, enviado: 0 };
+    for (const f of filas) resumen[this.estatusDe(f) === 1 ? 'enviado' : 'pendiente']++;
+    return { resumen, bajas: await this.conDescripciones(filas) };
   }
 
   /** Bajas de cualquier quincena que todavía no se envían a nómina (capturadas o validadas). */
   async pendientes() {
-    const filas = await this.bajas.findAll({
-      where: { estatus: { [Op.in]: ['capturada', 'validada'] } },
-      order: [['anio', 'DESC'], ['noQna', 'DESC'], ['nombre', 'ASC']],
+    const filas = await this.movs.findAll({
+      where: { tipoMov: 'B', estatus: 0 },
+      order: [['folio', 'DESC'], ['nombre', 'ASC']],
     });
     return this.conDescripciones(filas);
   }
 
-  private async conDescripciones(filas: BajaTemporal[]) {
+  /** Bajas en la forma que usa el concentrado de la pantalla (ahora salen de movimientos, con su folio). */
+  private async conDescripciones(filas: Movimiento[]) {
     const nombres = await this.nombresAdscripcion(
       filas.map((f) => ({ id_Dependencia: f.dependenciaId, id_Direccion: f.direccionId, id_Departamento: f.departamentoId })),
     );
     const motivos = new Map((await this.motivos()).map((m) => [m.clave, m.nombre]));
-    return filas.map((f) => ({
-      ...f.get({ plain: true }),
-      motivo: motivos.get(f.subtipo) ?? f.subtipo,
-      adscripcion: nombres(f.dependenciaId, f.direccionId, f.departamentoId),
+    return filas.map((m) => ({
+      id: m.id,
+      folio: m.folio,
+      anio: 2000 + Number(m.folio.slice(4, 6)),
+      noQna: m.noQna,
+      rfc: m.rfc ?? '',
+      curp: m.curp,
+      nombre: m.nombre,
+      puesto: m.puestoNombre,
+      dependenciaId: m.dependenciaId,
+      direccionId: m.direccionId,
+      departamentoId: m.departamentoId,
+      subtipo: m.subtipoMov,
+      fechaBaja: m.fTerm ?? m.fecMov,
+      observaciones: m.obs,
+      estatus: this.estatusDe(m),
+      motivo: motivos.get(m.subtipoMov) ?? m.subtipoMov,
+      adscripcion: nombres(m.dependenciaId, m.direccionId, m.departamentoId),
     }));
   }
 
   /** Quincenas que tienen bajas (más recientes primero), con el conteo por estatus. Para saltar a la que tiene pendientes. */
   async quincenas() {
-    const filas = await this.bajas.findAll({
-      attributes: ['anio', 'noQna', 'estatus', [this.sequelize.fn('COUNT', this.sequelize.col('id')), 'n']],
-      group: ['anio', 'no_qna', 'estatus'],
-      raw: true,
-    });
-    const mapa = new Map<string, { anio: number; noQna: number; capturada: number; validada: number; transmitida: number; cancelada: number }>();
-    for (const f of filas as unknown as { anio: number; noQna: number; estatus: EstatusBaja; n: string }[]) {
-      const k = `${f.anio}-${f.noQna}`;
-      const q = mapa.get(k) ?? { anio: f.anio, noQna: f.noQna, capturada: 0, validada: 0, transmitida: 0, cancelada: 0 };
-      q[f.estatus] = Number(f.n);
+    const filas = await this.movs.findAll({ where: { tipoMov: 'B' }, attributes: ['folio', 'noQna', 'estatus'] });
+    const mapa = new Map<string, { anio: number; noQna: number; pendiente: number; enviado: number }>();
+    for (const m of filas) {
+      const anio = 2000 + Number(m.folio.slice(4, 6));
+      const k = `${anio}-${m.noQna}`;
+      const q = mapa.get(k) ?? { anio, noQna: m.noQna, pendiente: 0, enviado: 0 };
+      q[this.estatusDe(m) === 1 ? 'enviado' : 'pendiente']++;
       mapa.set(k, q);
     }
     return [...mapa.values()].sort((a, b) => b.anio - a.anio || b.noQna - a.noQna).slice(0, 24);
   }
 
+  /** Cancelar una baja la elimina (como cualquier movimiento no transmitido); queda en la bitácora. */
   async cancelar(id: number, usuarioRfc: string) {
-    const baja = await this.bajas.findByPk(id);
+    const baja = await this.movs.findOne({ where: { id, tipoMov: 'B' } });
     if (!baja) throw new NotFoundException('Baja inexistente');
-    if (baja.estatus === 'transmitida') throw new ConflictException('Una baja transmitida a nómina ya no se puede cancelar');
-    if (baja.estatus === 'cancelada') return { ok: true };
-
-    await this.sequelize.transaction(async (t) => {
-      const anterior = baja.estatus;
-      await baja.update({ estatus: 'cancelada' }, { transaction: t });
-      await this.registrar(t, {
-        entidadId: baja.id, accion: 'cancelacion', estatusAnterior: anterior, estatusNuevo: 'cancelada',
-        anio: baja.anio, noQna: baja.noQna, rfcPersonal: baja.rfc, usuarioRfc,
-      });
+    if (baja.estatus === 1) throw new ConflictException('Una baja ya enviada a nómina no se puede cancelar');
+    const anterior = this.estatusDe(baja);
+    await this.movimientosSvc.eliminar(baja.folio, usuarioRfc);
+    await this.bitacora.create({
+      tipoMov: 'B', folio: baja.folio, accion: 'cancelacion', estatusAnterior: String(anterior), estatusNuevo: 'cancelada',
+      anio: 2000 + Number(baja.folio.slice(4, 6)), noQna: baja.noQna, rfcPersonal: baja.rfc, usuarioRfc,
+      detalle: { folio: baja.folio },
     });
     return { ok: true };
-  }
-
-  // ----------------------------------------- validación y envío (los orquesta ValidacionService)
-
-  pendientesTx(t: Transaction, anio: number, noQna: number) {
-    return this.bajas.count({ where: { anio, noQna, estatus: 'capturada' }, transaction: t });
-  }
-
-  /** Pasa a "validada" todas las bajas capturadas de la quincena. Devuelve cuántas. */
-  async validarTx(t: Transaction, anio: number, noQna: number, usuarioRfc: string): Promise<number> {
-    const filas = await this.bajas.findAll({
-      where: { anio, noQna, estatus: 'capturada' },
-      transaction: t,
-      lock: t.LOCK.UPDATE,
-    });
-    const ahora = new Date();
-    for (const f of filas) {
-      await f.update({ estatus: 'validada', validadoPor: usuarioRfc, validadoAt: ahora }, { transaction: t });
-      await this.registrar(t, {
-        entidadId: f.id, accion: 'validacion', estatusAnterior: 'capturada', estatusNuevo: 'validada',
-        anio, noQna, rfcPersonal: f.rfc, usuarioRfc,
-      });
-    }
-    return filas.length;
-  }
-
-  /** Pasa las bajas validadas a "transmitida", las copia al histórico y las liga al lote. Devuelve cuántas. */
-  async transferirTx(t: Transaction, lote: LoteNomina, anio: number, noQna: number, usuarioRfc: string): Promise<number> {
-    const filas = await this.bajas.findAll({
-      where: { anio, noQna, estatus: 'validada' },
-      transaction: t,
-      lock: t.LOCK.UPDATE,
-    });
-    const ahora = new Date();
-    for (const f of filas) {
-      await f.update(
-        { estatus: 'transmitida', transmitidoPor: usuarioRfc, transmitidoAt: ahora, loteId: lote.id },
-        { transaction: t },
-      );
-      await this.historico.create(
-        {
-          tipoMov: 'B', origenId: f.id, loteId: lote.id, anio, noQna,
-          sUsuarioId: f.sUsuarioId, rfc: f.rfc, curp: f.curp, nombre: f.nombre, puesto: f.puesto,
-          dependenciaId: f.dependenciaId, direccionId: f.direccionId, departamentoId: f.departamentoId,
-          subtipo: f.subtipo, fechaBaja: f.fechaBaja, fechaMov: f.fechaBaja, observaciones: f.observaciones,
-          creadoPor: f.creadoPor, validadoPor: f.validadoPor, transmitidoPor: usuarioRfc,
-        },
-        { transaction: t },
-      );
-      await this.registrar(t, {
-        entidadId: f.id, loteId: lote.id, accion: 'transferencia', estatusAnterior: 'validada', estatusNuevo: 'transmitida',
-        anio, noQna, rfcPersonal: f.rfc, usuarioRfc,
-      });
-    }
-    return filas.length;
   }
 
   // ------------------------------------------------------ bitácora e histórico
@@ -384,24 +301,6 @@ export class BajasService {
   }
 
   // -------------------------------------------------------------------- apoyo
-
-  private registrar(
-    t: Transaction,
-    r: {
-      entidadId?: number; loteId?: number; accion: BitacoraMovimiento['accion']; estatusAnterior?: string;
-      estatusNuevo?: string; anio?: number; noQna?: number; rfcPersonal?: string; detalle?: object; usuarioRfc: string;
-    },
-  ) {
-    return this.bitacora.create(
-      {
-        tipoMov: 'B', entidadId: r.entidadId ?? null, loteId: r.loteId ?? null, accion: r.accion,
-        estatusAnterior: r.estatusAnterior ?? null, estatusNuevo: r.estatusNuevo ?? null,
-        anio: r.anio ?? null, noQna: r.noQna ?? null, rfcPersonal: r.rfcPersonal ?? null,
-        detalle: r.detalle ?? null, usuarioRfc: r.usuarioRfc,
-      },
-      { transaction: t },
-    );
-  }
 
   /** Devuelve una función que arma "Dependencia / Dirección / Departamento" a partir de sus ids. */
   private async nombresAdscripcion(

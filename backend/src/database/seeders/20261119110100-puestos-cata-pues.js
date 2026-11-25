@@ -938,12 +938,20 @@ module.exports = {
       created_at: now,
       updated_at: now,
     }));
-    // Repetible: si el puesto ya existe se actualiza su descripcion y nivel.
-    await queryInterface.bulkInsert('cat_puestos', puestos, {
-      updateOnDuplicate: ['descripcion', 'nivel', 'activo', 'updated_at'],
-    });
+    // Repetible: la clave ya no es unica, asi que se busca por clave. Los que existen se actualizan
+    // (descripcion y nivel) y solo se insertan los que faltan.
+    const [existentes] = await queryInterface.sequelize.query('SELECT id, clave FROM cat_puestos');
+    const idPorClave = new Map(existentes.map((e) => [e.clave, e.id]));
+    for (const p of puestos.filter((x) => idPorClave.has(x.clave))) {
+      await queryInterface.sequelize.query(
+        'UPDATE cat_puestos SET descripcion = :descripcion, nivel = :nivel, activo = 1, updated_at = :now WHERE id = :id',
+        { replacements: { descripcion: p.descripcion, nivel: p.nivel, now, id: idPorClave.get(p.clave) } },
+      );
+    }
+    const nuevos = puestos.filter((x) => !idPorClave.has(x.clave));
+    if (nuevos.length) await queryInterface.bulkInsert('cat_puestos', nuevos);
     await queryInterface.bulkInsert('cat_puestos_bitacora', [
-      { accion: 'importacion', motivo: 'Carga de ' + ORIGEN + ': ' + puestos.length + ' puestos', created_at: now },
+      { accion: 'importacion', motivo: 'Carga de ' + ORIGEN + ': ' + puestos.length + ' puestos (' + nuevos.length + ' nuevos)', created_at: now },
     ]);
   },
 

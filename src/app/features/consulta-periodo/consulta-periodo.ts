@@ -2,8 +2,10 @@ import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Movimiento, MovimientosService, FiltroMovimientos } from '../../core/services/movimientos.service';
 import { ToastService } from '../../core/services/toast.service';
+import { OpcionSel, SelectBusqueda } from '../../shared/select-busqueda/select-busqueda';
 import { Paginador } from '../../shared/tarjetas/paginador';
 import { TablaMovimientos } from '../../shared/tabla-movimientos/tabla-movimientos';
+import { Regresar } from '../../shared/regresar/regresar';
 
 const QUINCENAS = [
   'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
@@ -17,12 +19,15 @@ const QUINCENAS = [
 @Component({
   selector: 'app-consulta-periodo',
   standalone: true,
-  imports: [FormsModule, Paginador, TablaMovimientos],
+  imports: [FormsModule, Paginador, TablaMovimientos, SelectBusqueda, Regresar],
   templateUrl: './consulta-periodo.html',
   styleUrl: './consulta-periodo.scss',
 })
 export class ConsultaPeriodo {
   protected readonly quincenas = QUINCENAS;
+  protected readonly opcQuincenas: OpcionSel[] = QUINCENAS.map((q) => ({ valor: q.numero, etiqueta: `${q.numero} · ${q.nombre}` }));
+  protected readonly opcTipos: OpcionSel[] = [{ valor: '', etiqueta: 'Todos' }, { valor: 'A', etiqueta: 'Altas' }, { valor: 'B', etiqueta: 'Bajas' }, { valor: 'P', etiqueta: 'Promociones' }, { valor: 'T', etiqueta: 'Transferencias' }, { valor: 'L', etiqueta: 'Licencias' }];
+  protected readonly opcNominas: OpcionSel[] = [{ valor: '', etiqueta: 'Todas' }, { valor: 'CENTRAL', etiqueta: 'Central' }, { valor: 'HONORARIOS', etiqueta: 'Honorarios' }];
 
   protected readonly anio = signal(String(new Date().getFullYear()).slice(2));
   protected readonly qnaInicial = signal(1);

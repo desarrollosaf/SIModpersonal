@@ -8,6 +8,7 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/sequelize';
 import {
   Op,
+  FindOptions,
   QueryTypes,
   Sequelize,
   Transaction,
@@ -32,13 +33,12 @@ import { CatPercepcion } from '../database/models/cat-percepcion.model';
 import { SubtipoMovimiento } from '../database/models/subtipo-movimiento.model';
 import { TipoMovimiento } from '../database/models/tipo-movimiento.model';
 import { EmpleadosService } from '../empleados/empleados.service';
-import { BajasService } from '../bajas/bajas.service';
+import { SafService } from '../saf/saf.service';
 import {
   CVE_COMPENSACION,
   CVE_GRATIFICACION,
   CVE_SUELDO,
   CVE_SUELDO_COMPACTADO,
-  DOCUM_TRANSMITIDO,
   FACTOR_TABULADOR,
   FORMAS_CONTRATACION,
   HORARIOS,
@@ -50,7 +50,7 @@ import { GuardarMovimientoDto } from './dto/guardar-movimiento.dto';
 import { FiltroMovimientosDto } from './dto/filtro-movimientos.dto';
 
 /** Tipos que se eligen de la plantilla activa (saf.s_usuario): promoción, transferencia y licencia. */
-const PLANTILLA_ACTIVA = ['P', 'T', 'L'];
+const PLANTILLA_ACTIVA = ['P', 'T', 'L', 'B'];
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
 
@@ -73,13 +73,14 @@ export class MovimientosService {
     @InjectModel(TDepartamento, 'external')
     private readonly departamentos: typeof TDepartamento,
     @InjectModel(CatPuesto) private readonly puestos: typeof CatPuesto,
+    @InjectModel(LoteNomina) private readonly lotes: typeof LoteNomina,
     @InjectModel(CatPercepcion)
     private readonly catPercepciones: typeof CatPercepcion,
     @InjectModel(SubtipoMovimiento)
     private readonly subtipos: typeof SubtipoMovimiento,
     @InjectModel(TipoMovimiento) private readonly tipos: typeof TipoMovimiento,
     private readonly empleados: EmpleadosService,
-    private readonly bajasSvc: BajasService,
+    private readonly saf: SafService,
   ) {}
 
   // ------------------------------------------------------------------ folios
@@ -126,35 +127,9 @@ export class MovimientosService {
     return { [Op.and]: condiciones };
   }
 
-  /** Las bajas del concentrado se muestran junto a los movimientos, salvo que el filtro las excluya. */
-  private incluyeBajas(f: FiltroMovimientosDto) {
-    return (!f.tipoMov || f.tipoMov === 'B') && !f.nomina;
-  }
-
   async listar(f: FiltroMovimientosDto) {
     const page = f.page ?? 1;
     const limit = f.limit ?? 25;
-
-    // Con bajas se mezclan las dos fuentes: de cada una se toman las primeras (página × tamaño) filas,
-    // se ordenan juntas por fecha y se corta la página.
-    const bajas = this.incluyeBajas(f) ? await this.bajasSvc.paraConsulta(f, page * limit) : null;
-    if (bajas && bajas.count > 0) {
-      const { rows: filas, count } = await this.movimientos.findAndCountAll({
-        where: this.construirWhere(f),
-        order: [['fecMov', 'DESC'], ['folio', 'DESC']],
-        limit: page * limit,
-      });
-      const movs = await this.enriquecer(filas);
-      const mezcla = [...movs, ...bajas.rows].sort(
-        (a, b) => b.fecMov.localeCompare(a.fecMov) || (b.folio ?? '').localeCompare(a.folio ?? ''),
-      );
-      return {
-        total: count + bajas.count,
-        page,
-        limit,
-        datos: mezcla.slice((page - 1) * limit, page * limit),
-      };
-    }
 
     const { rows, count } = await this.movimientos.findAndCountAll({
       where: this.construirWhere(f),
@@ -168,8 +143,13 @@ export class MovimientosService {
     return { total: count, page, limit, datos: await this.enriquecer(rows) };
   }
 
+  /** El folio es único; la llave primaria es el id numérico. */
+  private porFolio(folio: string, opciones: Omit<FindOptions<Movimiento>, 'where'> = {}) {
+    return this.movimientos.findOne({ where: { folio }, ...opciones });
+  }
+
   async obtener(folio: string) {
-    const mov = await this.movimientos.findByPk(folio, {
+    const mov = await this.porFolio(folio, {
       include: [
         {
           model: MovimientoPercepcion,
@@ -214,19 +194,103 @@ export class MovimientosService {
     }
   }
 
+  /**
+   * Rescata los datos del puesto actual de una persona (puesto, nivel, rango, forma de contratación y nómina).
+   * Se busca, campo por campo y en este orden: en nómina (empleados), en su último movimiento capturado y, solo
+   * para el puesto, en la plantilla de saf (s_usuario.Puesto, que es texto: sin nivel, rango ni contratación).
+   */
+  async datosPuesto(curp: string) {
+    const c10 = curp.trim().toUpperCase().slice(0, 10);
+    const vacio = {
+      puestoClave: null, puesto: null, nivel: null, rango: null, tipCon: null, tipoNomina: null, origen: null as string | null,
+      horario: null, hMat: null, hVes: null, tarj: null, ctaBan: null,
+      percepciones: [] as { cve: number; importe: number }[],
+    };
+    if (c10.length < 10) return vacio;
+
+    const [emp, ultimo, persona, horarioNomina, ultimoHorario] = await Promise.all([
+      this.empleados.buscarPorCurp(curp),
+      this.movimientos.findOne({
+        where: { [Op.and]: [sqlWhere(fn('substr', col('curp'), 1, 10), c10), { puestoId: { [Op.ne]: null } }] },
+        order: [['id', 'DESC']],
+      }),
+      this.plantilla.findOne({ where: { Estado: 1, [Op.and]: [sqlWhere(fn('substr', col('curp'), 1, 10), c10)] } }),
+      this.empleados.horarioPorCurp(curp),
+      // Último movimiento que tenga horario o cuenta capturados (no siempre es el mismo que trae el puesto).
+      this.movimientos.findOne({
+        where: {
+          [Op.and]: [
+            sqlWhere(fn('substr', col('curp'), 1, 10), c10),
+            { [Op.or]: [{ horario: { [Op.ne]: null } }, { ctaBan: { [Op.ne]: null } }, { hMat: { [Op.ne]: null } }, { tarj: { [Op.ne]: null } }] },
+          ],
+        },
+        order: [['id', 'DESC']],
+      }),
+    ]);
+
+    const puestoId = emp?.puestoId ?? ultimo?.puestoId ?? null;
+    let puesto = puestoId ? await this.puestos.findByPk(puestoId) : null;
+    let origen: string | null = puesto ? (emp?.puestoId ? 'nómina' : 'último movimiento') : null;
+    let nombrePlantilla: string | null = null;
+
+    if (!puesto && persona?.Puesto) {
+      // Solo hay el nombre del puesto: si existe con un único nivel se toma completo; si tiene varios, solo el nombre.
+      const quitar = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toUpperCase();
+      const todos = await this.puestos.findAll({ where: { activo: true } });
+      const coincidencias = todos.filter((p) => quitar(p.descripcion) === quitar(persona.Puesto));
+      if (coincidencias.length === 1) puesto = coincidencias[0];
+      else if (coincidencias.length > 1) nombrePlantilla = coincidencias[0].descripcion;
+      if (coincidencias.length) origen = 'plantilla (solo el puesto)';
+    }
+
+    // Percepciones registradas: las vigentes en nómina o, si no hay, las del último movimiento que las capturó.
+    let percepciones: { cve: number; importe: number }[] = emp ? await this.empleados.percepcionesVigentes(curp) : [];
+    if (!percepciones.length) {
+      const previos = await this.movimientos.findAll({
+        where: { [Op.and]: [sqlWhere(fn('substr', col('curp'), 1, 10), c10), { tipoMov: { [Op.in]: ['A', 'P'] } }] },
+        order: [['id', 'DESC']],
+        limit: 10,
+      });
+      for (const mv of previos) {
+        const filas = await this.percepciones.findAll({ where: { movimientoId: mv.id }, order: [['orden', 'ASC']] });
+        if (filas.length) {
+          percepciones = filas.map((f) => ({ cve: f.cve, importe: Number(f.importe) }));
+          break;
+        }
+      }
+    }
+
+    const tipoNomina = emp?.tipoNomina ?? ultimo?.tipoNomina ?? null;
+    return {
+      puestoClave: puesto?.clave ?? null,
+      puesto: puesto?.descripcion ?? nombrePlantilla,
+      nivel: puesto?.nivel ?? null,
+      rango: emp?.rango ?? ultimo?.rango ?? null,
+      tipCon: ultimo?.tipCon ?? null,
+      tipoNomina: tipoNomina === 'D' ? 'P' : tipoNomina,
+      origen,
+      // Horario y banco: primero lo de nómina; si no hay, lo último que se capturó en un movimiento.
+      horario: ultimoHorario?.horario ?? null,
+      hMat: horarioNomina?.hMat ?? ultimoHorario?.hMat ?? null,
+      hVes: horarioNomina?.hVes ?? ultimoHorario?.hVes ?? null,
+      tarj: horarioNomina?.tarj ?? ultimoHorario?.tarj ?? null,
+      ctaBan: emp?.ctaBan ?? ultimoHorario?.ctaBan ?? null,
+      percepciones,
+    };
+  }
+
   /** Agrega descripciones de adscripción, puesto, tipo y subtipo para mostrar en pantalla. */
   private async enriquecer(rows: Movimiento[]) {
-    const ids = (campo: 'dependenciaId' | 'direccionId' | 'departamentoId') => [
-      ...new Set(rows.map((r) => r[campo]).filter((v): v is number => v != null)),
-    ];
+    const ids = (campo: 'dependenciaId' | 'direccionId' | 'departamentoId') => {
+      const ant = ({ dependenciaId: 'dependenciaAntId', direccionId: 'direccionAntId', departamentoId: 'departamentoAntId' } as const)[campo];
+      return [...new Set(rows.flatMap((r) => [r[campo], r[ant]]).filter((v): v is number => v != null))];
+    };
     const [deps, dirs, deptos, pues, tipos, subs] = await Promise.all([
       this.dependencias.findAll({ where: { id_Dependencia: { [Op.in]: ids('dependenciaId') } } }),
       this.direcciones.findAll({ where: { id_Direccion: { [Op.in]: ids('direccionId') } } }),
       this.departamentos.findAll({ where: { id_Departamento: { [Op.in]: ids('departamentoId') } } }),
       this.puestos.findAll({
-        where: {
-          clave: { [Op.in]: [...new Set(rows.map((r) => r.puestoClave).filter((c): c is string => !!c))] },
-        },
+        where: { id: { [Op.in]: [...new Set(rows.map((r) => r.puestoId).filter((c): c is number => !!c))] } },
       }),
       this.tipos.findAll(),
       this.subtipos.findAll(),
@@ -236,7 +300,7 @@ export class MovimientosService {
     const deptoPor = new Map(
       deptos.map((d) => [d.id_Departamento, `${d.c_presup} - ${d.nombre_completo || d.Nombre}`]),
     );
-    const pPor = new Map(pues.map((p) => [p.clave, p]));
+    const pPor = new Map(pues.map((p) => [p.id, p]));
     const tPor = new Map(tipos.map((t) => [t.clave, t.nombre]));
     const sPor = new Map(subs.map((s) => [`${s.tipo}${s.clave}`, s.nombre]));
     return rows.map((r) => {
@@ -244,6 +308,9 @@ export class MovimientosService {
       const dependencia = r.dependenciaId != null ? (depPor.get(r.dependenciaId) ?? null) : null;
       const direccion = r.direccionId != null ? (dirPor.get(r.direccionId) ?? null) : null;
       const departamento = r.departamentoId != null ? (deptoPor.get(r.departamentoId) ?? null) : null;
+      const dependenciaAnt = r.dependenciaAntId != null ? (depPor.get(r.dependenciaAntId) ?? null) : null;
+      const direccionAnt = r.direccionAntId != null ? (dirPor.get(r.direccionAntId) ?? null) : null;
+      const departamentoAnt = r.departamentoAntId != null ? (deptoPor.get(r.departamentoAntId) ?? null) : null;
       return {
         ...plano,
         tipMov: `${r.tipoMov}${r.subtipoMov}`,
@@ -253,10 +320,15 @@ export class MovimientosService {
         dependencia,
         direccion,
         departamento,
+        dependenciaAnt,
+        direccionAnt,
+        departamentoAnt,
         adscripcion: [dependencia, direccion, departamento].filter(Boolean).join(' / ') || null,
-        puesto: pPor.get(r.puestoClave ?? '')?.descripcion ?? null,
-        nivel: pPor.get(r.puestoClave ?? '')?.nivel ?? null,
-        transmitido: r.documOk === DOCUM_TRANSMITIDO,
+        // La relación es por id; el código del puesto se entrega para la pantalla.
+        puestoClave: r.puestoId != null ? (pPor.get(r.puestoId)?.clave ?? null) : null,
+        puesto: pPor.get(r.puestoId ?? 0)?.descripcion ?? r.puestoNombre ?? null,
+        nivel: pPor.get(r.puestoId ?? 0)?.nivel ?? null,
+        transmitido: r.estatus === 1,
       };
     });
   }
@@ -271,12 +343,12 @@ export class MovimientosService {
       );
     }
     const folio = dto.folio ?? (await this.siguienteFolio(anioMov)).folio;
-    if (await this.movimientos.findByPk(folio))
+    if (await this.porFolio(folio))
       throw new ConflictException(`El folio ${folio} ya existe`);
     const datos = await this.validarYNormalizar(dto);
 
     await this.sequelize.transaction(async (transaction) => {
-      await this.movimientos.create(
+      const creado = await this.movimientos.create(
         {
           ...datos.campos,
           folio,
@@ -287,7 +359,7 @@ export class MovimientosService {
       );
       await this.percepciones.bulkCreate(
         datos.percepciones.map((p, i) => ({
-          folio,
+          movimientoId: creado.id,
           orden: i + 1,
           cve: p.cve,
           importe: p.importe,
@@ -296,6 +368,7 @@ export class MovimientosService {
       );
       await this.bitacora.create(
         {
+          movimientoId: creado.id,
           folio,
           accion: 'CREAR',
           usuarioRfc: rfcUsuario,
@@ -312,21 +385,21 @@ export class MovimientosService {
     dto: GuardarMovimientoDto,
     rfcUsuario: string,
   ) {
-    const actual = await this.movimientos.findByPk(folio);
+    const actual = await this.porFolio(folio);
     if (!actual) throw new NotFoundException('Folio inexistente');
     this.asegurarNoTransmitido(actual);
-    const datos = await this.validarYNormalizar(dto);
+    const datos = await this.validarYNormalizar(dto, folio);
 
     await this.sequelize.transaction(async (transaction) => {
       await actual.update(
-        // Si se modifica un movimiento ya validado, vuelve a captura para validarse otra vez.
-        { ...datos.campos, actualizadoPor: rfcUsuario, validadoPor: null, validadoAt: null },
+        // Si nómina lo había rechazado, al corregirlo vuelve a quedar pendiente por enviar.
+        { ...datos.campos, actualizadoPor: rfcUsuario, estatus: 0, estatusMotivo: null },
         { transaction },
       );
-      await this.percepciones.destroy({ where: { folio }, transaction });
+      await this.percepciones.destroy({ where: { movimientoId: actual.id }, transaction });
       await this.percepciones.bulkCreate(
         datos.percepciones.map((p, i) => ({
-          folio,
+          movimientoId: actual.id,
           orden: i + 1,
           cve: p.cve,
           importe: p.importe,
@@ -335,6 +408,7 @@ export class MovimientosService {
       );
       await this.bitacora.create(
         {
+          movimientoId: actual.id,
           folio,
           accion: 'MODIFICAR',
           usuarioRfc: rfcUsuario,
@@ -358,10 +432,33 @@ export class MovimientosService {
     });
   }
 
-  /** Movimientos de cualquier quincena que todavía no se envían a nómina (capturados o validados). */
+  /** Altas y transferencias ya enviadas a nómina que todavía no se aplican en saf (nunca se intentó o falló), con la descripción del puesto. */
+  async altasPorRegistrarEnSaf() {
+    const filas = await this.movimientos.findAll({
+      where: { tipoMov: { [Op.in]: ['A', 'T'] }, estatus: 1, safSincronizadoAt: null },
+      order: [['id', 'ASC']],
+    });
+    const puestos = await this.puestos.findAll({
+      where: { id: { [Op.in]: [...new Set(filas.map((m) => m.puestoId).filter((c): c is number => !!c))] } },
+    });
+    const descripcion = new Map(puestos.map((p) => [p.id, p.descripcion]));
+    return filas.map((m) => ({ mov: m, puesto: m.puestoId != null ? (descripcion.get(m.puestoId) ?? '') : '' }));
+  }
+
+  /** Guarda el resultado del registro en saf: el id creado o el error, para reintentar. */
+  marcarSaf(id: number, resultado: { usuarioId: number } | { error: string }) {
+    return this.movimientos.update(
+      'usuarioId' in resultado
+        ? { safUsuarioId: resultado.usuarioId, safSincronizadoAt: new Date(), safError: null }
+        : { safError: resultado.error.slice(0, 250) },
+      { where: { id } },
+    );
+  }
+
+  /** Movimientos de cualquier quincena que nómina todavía no confirma (pendientes o con error). */
   filasPendientes() {
     return this.movimientos.findAll({
-      where: { documOk: { [Op.ne]: DOCUM_TRANSMITIDO } },
+      where: { estatus: 0 },
       order: [['noQna', 'DESC'], ['folio', 'ASC']],
     });
   }
@@ -370,120 +467,109 @@ export class MovimientosService {
     return this.enriquecer(rows);
   }
 
-  /** Capturado = sin validar y sin transmitir. */
-  private capturadosTx(t: Transaction, anio: number, noQna: number) {
-    return this.movimientos.findAll({
-      where: {
-        [Op.and]: [
-          sqlWhere(fn('substr', col('folio'), 5, 2), String(anio).slice(2)),
-          { noQna, documOk: { [Op.ne]: DOCUM_TRANSMITIDO }, validadoAt: null },
-        ],
-      },
-      transaction: t,
-      lock: t.LOCK.UPDATE,
-    });
-  }
+  // ------------------------------------------------- integración con el sistema de nómina
 
-  async pendientesTx(t: Transaction, anio: number, noQna: number): Promise<number> {
-    return (await this.capturadosTx(t, anio, noQna)).length;
+  /** Movimientos que nómina debe tomar (estatus 0 = pendiente), con sus percepciones y descripciones. Los más antiguos primero. */
+  async pendientesParaNomina(limite = 200) {
+    const filas = await this.movimientos.findAll({
+      where: { estatus: 0 },
+      include: [{ model: MovimientoPercepcion, separate: true, order: [['orden', 'ASC']] }],
+      order: [['id', 'ASC']],
+      limit: Math.min(Math.max(limite, 1), 1000),
+    });
+    const detalle = await this.enriquecer(filas);
+    return detalle.map((d, i) => ({
+      ...d,
+      percepciones: (filas[i].percepciones ?? []).map((p) => ({ cve: p.cve, importe: Number(p.importe) })),
+    }));
   }
 
   /**
-   * Valida los movimientos capturados de la quincena. Solo se validan los que tienen la documentación
-   * completa (misma regla que exigía la transmisión); los demás se quedan en captura.
+   * Nómina confirma que tomó estos folios: pasan a "enviado", se copian al histórico y se ligan a un lote
+   * (uno por quincena). Los que ya estaban enviados no se tocan; los que no existen se reportan.
    */
-  async validarTx(t: Transaction, anio: number, noQna: number, usuarioRfc: string) {
-    const filas = await this.capturadosTx(t, anio, noQna);
-    const ahora = new Date();
-    let validadas = 0;
-    for (const m of filas) {
-      if (m.documOk !== 'S') continue;
-      await m.update({ validadoPor: usuarioRfc, validadoAt: ahora }, { transaction: t });
-      await this.bitacora.create({ folio: m.folio, accion: 'VALIDAR', usuarioRfc }, { transaction: t });
-      await this.bitacoraGeneral.create(
-        {
-          tipoMov: m.tipoMov, folio: m.folio, accion: 'validacion', estatusAnterior: 'capturada', estatusNuevo: 'validada',
-          anio, noQna, rfcPersonal: m.rfc ?? m.curp, usuarioRfc,
-        },
-        { transaction: t },
-      );
-      validadas++;
-    }
-    return { validadas, incompletas: filas.length - validadas };
-  }
-
-  /** Marca como transmitidos (DOCUM_OK = 'T') los movimientos validados, los copia al histórico y los liga al lote. */
-  async transferirTx(t: Transaction, lote: LoteNomina, anio: number, noQna: number, usuarioRfc: string): Promise<number> {
+  async confirmarEnvio(folios: string[], sistema: string) {
+    const unicos = [...new Set(folios.map((f) => f.trim()).filter(Boolean))];
     const filas = await this.movimientos.findAll({
-      where: {
-        [Op.and]: [
-          sqlWhere(fn('substr', col('folio'), 5, 2), String(anio).slice(2)),
-          { noQna, documOk: { [Op.ne]: DOCUM_TRANSMITIDO }, validadoAt: { [Op.ne]: null } },
-        ],
-      },
+      where: { folio: { [Op.in]: unicos } },
       include: [{ model: MovimientoPercepcion, separate: true, order: [['orden', 'ASC']] }],
-      transaction: t,
-      lock: t.LOCK.UPDATE,
     });
-    const ahora = new Date();
-    for (const m of filas) {
-      const copia = m.get({ plain: true });
-      await m.update(
-        { documOk: DOCUM_TRANSMITIDO, transmitidoPor: usuarioRfc, transmitidoAt: ahora, loteId: lote.id, actualizadoPor: usuarioRfc },
-        { transaction: t },
-      );
-      await this.historico.create(
-        {
-          tipoMov: m.tipoMov, folio: m.folio, loteId: lote.id, anio, noQna, fechaMov: m.fecMov,
-          rfc: m.rfc ?? m.curp, curp: m.curp, nombre: m.nombre, puesto: m.puestoClave,
-          dependenciaId: m.dependenciaId, direccionId: m.direccionId, departamentoId: m.departamentoId,
-          subtipo: m.subtipoMov, creadoPor: m.creadoPor, validadoPor: m.validadoPor, transmitidoPor: usuarioRfc,
-          datos: copia,
-        },
-        { transaction: t },
-      );
-      await this.bitacora.create({ folio: m.folio, accion: 'TRANSMITIR', usuarioRfc }, { transaction: t });
-      await this.bitacoraGeneral.create(
-        {
-          tipoMov: m.tipoMov, folio: m.folio, loteId: lote.id, accion: 'transferencia', estatusAnterior: 'validada',
-          estatusNuevo: 'transmitida', anio, noQna, rfcPersonal: m.rfc ?? m.curp, usuarioRfc,
-        },
-        { transaction: t },
-      );
+    const existentes = new Set(filas.map((f) => f.folio));
+    const noEncontrados = unicos.filter((f) => !existentes.has(f));
+    const yaEnviados = filas.filter((f) => f.estatus === 1).map((f) => f.folio);
+    const porEnviar = filas.filter((f) => f.estatus !== 1);
+
+    const porQuincena = new Map<string, Movimiento[]>();
+    for (const m of porEnviar) {
+      const k = `${2000 + Number(m.folio.slice(4, 6))}-${m.noQna}`;
+      porQuincena.set(k, [...(porQuincena.get(k) ?? []), m]);
     }
-    return filas.length;
+
+    const confirmados: string[] = [];
+    await this.sequelize.transaction(async (t) => {
+      const puestoPor = new Map(
+        (await this.puestos.findAll({ where: { id: { [Op.in]: [...new Set(porEnviar.map((m) => m.puestoId).filter((c): c is number => !!c))] } }, transaction: t }))
+          .map((p) => [p.id, p.clave]),
+      );
+      for (const [k, grupo] of porQuincena) {
+        const [anio, noQna] = k.split('-').map(Number);
+        const lote = await this.lotes.create(
+          { tipoMov: 'M', anio, noQna, total: grupo.length, estatus: 'enviado', generadoPor: sistema, enviadoAt: new Date() },
+          { transaction: t },
+        );
+        const ahora = new Date();
+        for (const m of grupo) {
+          const copia = { ...m.get({ plain: true }), puestoClave: m.puestoId != null ? (puestoPor.get(m.puestoId) ?? null) : null };
+          const anterior = m.estatus;
+          await m.update(
+            { estatus: 1, enviadoAt: ahora, estatusMotivo: null, transmitidoPor: sistema, transmitidoAt: ahora, loteId: lote.id },
+            { transaction: t },
+          );
+          await this.historico.create(
+            {
+              tipoMov: m.tipoMov, movimientoId: m.id, folio: m.folio, loteId: lote.id, anio, noQna, fechaMov: m.fecMov,
+              rfc: m.rfc ?? m.curp, curp: m.curp, nombre: m.nombre, puesto: copia.puestoClave,
+              dependenciaId: m.dependenciaId, direccionId: m.direccionId, departamentoId: m.departamentoId,
+              subtipo: m.subtipoMov, fechaBaja: m.tipoMov === 'B' ? (m.fTerm ?? m.fecMov) : null,
+              creadoPor: m.creadoPor, validadoPor: m.validadoPor, transmitidoPor: sistema, datos: copia,
+            },
+            { transaction: t },
+          );
+          await this.bitacora.create({ movimientoId: m.id, folio: m.folio, accion: 'TRANSMITIR', usuarioRfc: sistema }, { transaction: t });
+          await this.bitacoraGeneral.create(
+            {
+              tipoMov: m.tipoMov, movimientoId: m.id, folio: m.folio, loteId: lote.id, accion: 'transferencia',
+              estatusAnterior: String(anterior), estatusNuevo: '1', anio, noQna, rfcPersonal: m.rfc ?? m.curp, usuarioRfc: sistema,
+            },
+            { transaction: t },
+          );
+          confirmados.push(m.folio);
+        }
+      }
+    });
+    return { confirmados, yaEnviados, noEncontrados };
   }
 
-  /** Marca el movimiento como transmitido a nómina (DOCUM_OK = 'T'): ya no se puede modificar. */
-  async transmitir(folio: string, rfcUsuario: string) {
-    const mov = await this.movimientos.findByPk(folio);
+  /** Nómina rechaza un movimiento: sigue pendiente (0) y queda el motivo; al corregirlo el motivo se borra. */
+  async rechazarEnvio(folio: string, motivo: string, sistema: string) {
+    const mov = await this.porFolio(folio);
     if (!mov) throw new NotFoundException('Folio inexistente');
-    this.asegurarNoTransmitido(mov);
-    if (mov.documOk !== 'S') {
-      throw new BadRequestException(
-        'La documentación debe estar completa antes de transmitir a nómina',
-      );
-    }
+    if (mov.estatus === 1) throw new ConflictException('El movimiento ya fue enviado y confirmado');
     await this.sequelize.transaction(async (transaction) => {
-      await mov.update(
-        { documOk: DOCUM_TRANSMITIDO, actualizadoPor: rfcUsuario },
-        { transaction },
-      );
-      await this.bitacora.create(
-        { folio, accion: 'TRANSMITIR', usuarioRfc: rfcUsuario },
-        { transaction },
-      );
+      await mov.update({ estatusMotivo: motivo.slice(0, 250) }, { transaction });
+      await this.bitacora.create({ movimientoId: mov.id, folio, accion: 'RECHAZO_NOMINA', usuarioRfc: sistema, datos: { motivo } }, { transaction });
     });
-    return this.obtener(folio);
+    return { folio, estatus: 0, motivo };
   }
 
   async eliminar(folio: string, rfcUsuario: string) {
-    const mov = await this.movimientos.findByPk(folio);
+    const mov = await this.porFolio(folio);
     if (!mov) throw new NotFoundException('Folio inexistente');
     this.asegurarNoTransmitido(mov);
     await this.sequelize.transaction(async (transaction) => {
       await this.bitacora.create(
         {
+          movimientoId: mov.id, // al borrar el movimiento queda en NULL; el folio y los datos se conservan
           folio,
           accion: 'ELIMINAR',
           usuarioRfc: rfcUsuario,
@@ -497,7 +583,7 @@ export class MovimientosService {
   }
 
   private asegurarNoTransmitido(mov: Movimiento) {
-    if (mov.documOk === DOCUM_TRANSMITIDO) {
+    if (mov.estatus === 1) {
       throw new ForbiddenException(
         'El movimiento ya está transmitido a nómina, es imposible modificarlo',
       );
@@ -510,7 +596,28 @@ export class MovimientosService {
    * Reglas de CAP-MOP.p (procedure salvar-inf y triggers de captura) trasladadas al servidor.
    * Devuelve los campos listos para guardar y las percepciones validadas.
    */
-  private async validarYNormalizar(dto: GuardarMovimientoDto) {
+  /**
+   * Problemas con el RFC y la CURP de una alta: deben coincidir y ser únicos en saf (y entre las altas
+   * ya capturadas). Sirve tanto al guardar como para avisar en pantalla antes de guardar.
+   */
+  async verificarIdentidad(rfc: string, curp: string, subtipo: string, folioActual?: string): Promise<string[]> {
+    const nuevoIngreso = !['REI', 'RIN'].includes(subtipo.toUpperCase());
+    const problemas = await this.saf.verificarIdentidad({ rfc, curp, nuevoIngreso });
+    if (nuevoIngreso && rfc && curp) {
+      const repetida = await this.movimientos.findOne({
+        where: {
+          tipoMov: 'A',
+          subtipoMov: 'NUE',
+          [Op.or]: [{ rfc: rfc.toUpperCase() }, { curp: curp.toUpperCase() }],
+          ...(folioActual ? { folio: { [Op.ne]: folioActual } } : {}),
+        },
+      });
+      if (repetida) problemas.push(`Ya hay una alta capturada con ese RFC o CURP (folio ${repetida.folio})`);
+    }
+    return problemas;
+  }
+
+  private async validarYNormalizar(dto: GuardarMovimientoDto, folioActual?: string) {
     const hoy = fechaHoyMexico();
     if (dto.fecMov.slice(0, 4) !== hoy.slice(0, 4)) {
       throw new BadRequestException(
@@ -520,11 +627,8 @@ export class MovimientosService {
 
     // Transferencia: el subtipo es siempre TRA.
     const subtipo = dto.tipoMov === 'T' ? 'TRA' : dto.subtipoMov.toUpperCase();
-    if (
-      !(await this.subtipos.findOne({
-        where: { tipo: dto.tipoMov, clave: subtipo },
-      }))
-    ) {
+    const subtipoFila = await this.subtipos.findOne({ where: { tipo: dto.tipoMov, clave: subtipo } });
+    if (!subtipoFila) {
       throw new BadRequestException(
         'El subtipo no corresponde al tipo de movimiento',
       );
@@ -534,6 +638,15 @@ export class MovimientosService {
     const esAlta = dto.tipoMov === 'A';
     const esReingreso = clave === 'AREI' || clave === 'ARIN';
     const curp = dto.curp.trim().toUpperCase();
+
+    if (esAlta) {
+      const rfcAlta = dto.rfc?.trim().toUpperCase() ?? '';
+      if (rfcAlta.length !== 10) {
+        throw new BadRequestException('El RFC (10 caracteres) es obligatorio en una alta');
+      }
+      const problemas = await this.verificarIdentidad(rfcAlta, curp, subtipo, folioActual);
+      if (problemas.length) throw new BadRequestException(problemas);
+    }
 
     const empleado = await this.empleados.buscarPorCurp(curp);
     if (esAlta) {
@@ -567,9 +680,13 @@ export class MovimientosService {
 
     // La licencia no captura adscripción, puesto ni rango; los demás tipos sí.
     if (dto.dependenciaId) await this.validarAdscripcion(dto);
-    const puesto = dto.puestoClave ? await this.puestos.findByPk(dto.puestoClave) : null;
-    if (dto.tipoMov !== 'L' && !puesto) throw new BadRequestException('Puesto inexistente');
+    const puesto = dto.puestoClave ? await this.puestos.findOne({ where: { clave: dto.puestoClave } }) : null;
+    if (dto.tipoMov !== 'L' && dto.tipoMov !== 'T' && dto.tipoMov !== 'B' && !puesto) throw new BadRequestException('Puesto inexistente');
 
+    if (dto.tipoMov === 'L') {
+      if (!dto.fAlta || !dto.fTerm) throw new BadRequestException('La licencia requiere fecha de inicio y fecha de fin');
+      if (dto.fTerm < dto.fAlta) throw new BadRequestException('La fecha de fin no puede ser anterior a la de inicio');
+    }
     if (dto.tipoMov === 'B' && !dto.fTerm) {
       throw new BadRequestException(
         'La fecha de término es obligatoria en una baja',
@@ -586,6 +703,58 @@ export class MovimientosService {
       puesto?.nivel ?? 0,
       esAlta,
     );
+
+    // Nombre del puesto según la plantilla: queda en el historial aunque el movimiento no capture puesto.
+    const personaPlantilla = PLANTILLA_ACTIVA.includes(dto.tipoMov)
+      ? await this.plantilla.findOne({ where: { Estado: 1, [Op.and]: [sqlWhere(fn('substr', col('curp'), 1, 10), curp.slice(0, 10))] } })
+      : null;
+
+    // Alta que sustituye una plaza: nombre y puesto de la persona sustituida, tomados de la plantilla (saf).
+    let sustituido: { sustituyePlaza: boolean; sustituidoRfc: string | null; sustituidoNombre: string | null; sustituidoPuesto: string | null } = {
+      sustituyePlaza: false, sustituidoRfc: null, sustituidoNombre: null, sustituidoPuesto: null,
+    };
+    if (esAlta && dto.sustituyePlaza) {
+      const rfcSust = (dto.sustituidoRfc ?? '').trim().toUpperCase();
+      const persona = rfcSust ? await this.plantilla.findOne({ where: { N_Usuario: rfcSust } }) : null;
+      if (!persona) throw new BadRequestException('La persona a la que sustituye no existe en la plantilla');
+      sustituido = {
+        sustituyePlaza: true,
+        sustituidoRfc: rfcSust,
+        sustituidoNombre: persona.Nombre.slice(0, 120),
+        sustituidoPuesto: (persona.Puesto ?? '').slice(0, 150) || null,
+      };
+    }
+
+    // Transferencia: se cambia a la persona de adscripción y se conserva la anterior (la de la plantilla al capturar).
+    let adscripcionAnterior: { dependenciaAntId: number | null; direccionAntId: number | null; departamentoAntId: number | null } = {
+      dependenciaAntId: null, direccionAntId: null, departamentoAntId: null,
+    };
+    if (dto.tipoMov === 'T') {
+      const previo = folioActual ? await this.porFolio(folioActual) : null;
+      if (previo?.dependenciaAntId != null) {
+        // Al editar se respeta la adscripción anterior original.
+        adscripcionAnterior = {
+          dependenciaAntId: previo.dependenciaAntId, direccionAntId: previo.direccionAntId, departamentoAntId: previo.departamentoAntId,
+        };
+      } else {
+        const persona = await this.plantilla.findOne({
+          where: { Estado: 1, [Op.and]: [sqlWhere(fn('substr', col('curp'), 1, 10), curp.slice(0, 10))] },
+        });
+        adscripcionAnterior = {
+          dependenciaAntId: persona?.id_Dependencia ?? null,
+          direccionAntId: persona?.id_Direccion ?? null,
+          departamentoAntId: persona?.id_Departamento ?? null,
+        };
+      }
+      if (!dto.dependenciaId) throw new BadRequestException('La transferencia requiere la nueva dependencia');
+      if (
+        adscripcionAnterior.dependenciaAntId === dto.dependenciaId &&
+        (adscripcionAnterior.direccionAntId ?? null) === (dto.direccionId ?? null) &&
+        (adscripcionAnterior.departamentoAntId ?? null) === (dto.departamentoId ?? null)
+      ) {
+        throw new BadRequestException('La nueva adscripción debe ser distinta a la anterior');
+      }
+    }
 
     const total = redondear(percepciones.reduce((s, p) => s + p.importe, 0));
     const anteriores =
@@ -626,14 +795,19 @@ export class MovimientosService {
         dependenciaId: dto.dependenciaId || null,
         direccionId: dto.direccionId ?? null,
         departamentoId: dto.departamentoId ?? null,
-        puestoClave: dto.puestoClave || null,
+        ...adscripcionAnterior,
+        puestoId: puesto?.id ?? null,
+        puestoNombre: puesto ? null : (personaPlantilla?.Puesto ?? '').slice(0, 150) || null,
+        subtipoMovimientoId: subtipoFila.id,
         rango: dto.rango || null,
         percepA: anteriores,
         tipCon: dto.tipCon ?? null,
         tipoNomina: dto.tipoNomina,
         fAlta: dto.fAlta ?? (esAlta ? null : (empleado?.fAlta ?? null)),
         fTerm: dto.fTerm ?? null,
-        reemp: dto.reemp?.trim().toUpperCase() || null,
+        // La columna reemp (60) conserva el nombre de la persona sustituida para las salidas que ya la usan.
+        reemp: sustituido.sustituidoNombre?.slice(0, 60) ?? (dto.reemp?.trim().toUpperCase() || null),
+        ...sustituido,
         horario: dto.horario ?? null,
         hMat: dto.hMat ?? null,
         hVes: dto.hVes ?? null,
@@ -689,6 +863,7 @@ export class MovimientosService {
       }
     }
 
+    if (!lineas.length) return [];
     const recalcula =
       dto.tipoMov === 'A' || dto.tipoMov === 'P' || dto.tipoMov === 'T';
     if (!recalcula)
@@ -756,44 +931,12 @@ export class MovimientosService {
         'F. TERMINO': mov.fTerm ?? '',
         HORARIO: HORARIOS[mov.horario ?? ''] ?? '',
         'TOTAL PERCEPCIONES': redondear(total),
-        DOCUMENTACION:
-          mov.documOk === 'T'
-            ? 'TRANSMITIDO'
-            : mov.documOk === 'S'
-              ? 'COMPLETA'
-              : 'INCOMPLETA',
+        DOCUMENTACION: mov.documOk === 'S' ? 'COMPLETA' : 'INCOMPLETA',
+        ESTATUS: mov.estatus === 1 ? 'ENVIADO A NÓMINA' : 'PENDIENTE POR ENVIAR',
         OBSERVACIONES: mov.obs ?? '',
       };
     });
 
-    // Bajas del concentrado (sin folio ni percepciones).
-    if (this.incluyeBajas(f)) {
-      const bajas = await this.bajasSvc.paraConsulta(f, 100000);
-      for (const b of bajas.rows) {
-        filas.push({
-          FOLIO: '',
-          FECHA: b.fecMov,
-          QNA: b.noQna,
-          TIPO: b.tipoMovNombre,
-          SUBTIPO: b.subtipoMovNombre,
-          CURP: b.curp,
-          RFC: b.rfc ?? '',
-          NOMBRE: b.nombre,
-          ADSCRIPCION: b.adscripcion ?? '',
-          PUESTO: b.puesto ?? '',
-          NIVEL: '',
-          RANGO: '',
-          CONTRATO: '',
-          NOMINA: '',
-          'A PARTIR': '',
-          'F. TERMINO': b.fecMov,
-          HORARIO: '',
-          'TOTAL PERCEPCIONES': 0,
-          DOCUMENTACION: b.estatusBaja === 'transmitida' ? 'TRANSMITIDO' : `BAJA ${String(b.estatusBaja).toUpperCase()}`,
-          OBSERVACIONES: '',
-        } as unknown as (typeof filas)[number]);
-      }
-    }
 
     const libro = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(

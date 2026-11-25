@@ -23,10 +23,13 @@ export interface MotivoBaja {
   nombre: string;
 }
 
-export type EstatusBaja = 'capturada' | 'validada' | 'transmitida' | 'cancelada';
+/** 0 = pendiente de enviar a nómina, 1 = enviada. */
+export type EstatusBaja = 0 | 1;
 
 export interface Baja {
   id: number;
+  /** Folio único del movimiento (serie común a todos los movimientos). */
+  folio?: string;
   anio: number;
   noQna: number;
   rfc: string;
@@ -43,17 +46,15 @@ export interface Baja {
 }
 
 export interface Concentrado {
-  resumen: Record<EstatusBaja, number>;
+  resumen: { pendiente: number; enviado: number };
   bajas: Baja[];
 }
 
 export interface ResumenQuincena {
   anio: number;
   noQna: number;
-  capturada: number;
-  validada: number;
-  transmitida: number;
-  cancelada: number;
+  pendiente: number;
+  enviado: number;
 }
 
 export interface CrearBajas {

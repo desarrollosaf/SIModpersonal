@@ -1,6 +1,9 @@
 <section class="roles-page">
   <header class="roles-page__header">
-    <h1>Roles de usuario</h1>
+    <div class="titulo-fila">
+      <app-regresar />
+      <h1>Roles de usuario</h1>
+    </div>
     <p>
       Asigna un rol a cada persona para controlar lo que puede ver en el sistema. Quien no tenga un
       rol asignado tiene automáticamente el rol <strong>Usuario</strong>.
@@ -63,16 +66,7 @@
 
       <div class="rol-select">
         <label for="rol-select"><span class="paso">2</span> Rol</label>
-        <select
-          id="rol-select"
-          [ngModel]="rolSeleccionadoId()"
-          (ngModelChange)="rolSeleccionadoId.set($event)"
-        >
-          <option [ngValue]="null" disabled>Selecciona un rol</option>
-          @for (rol of rolesAsignables(); track rol.id) {
-            <option [ngValue]="rol.id">{{ rol.nombre }}</option>
-          }
-        </select>
+        <app-select-busqueda [opciones]="opcRolesAsignables()" [valor]="rolSeleccionadoId()" placeholder="Selecciona un rol" (valorChange)="rolSeleccionadoId.set($event)" />
       </div>
 
       <button
@@ -143,12 +137,7 @@
             <button type="button" class="limpiar-busqueda" aria-label="Limpiar búsqueda" (click)="lista.buscar('')">✕</button>
           }
         </div>
-        <select class="lista-herramientas__filtro" aria-label="Filtrar por rol" [value]="filtroRol()" (change)="onFiltroRolChange($any($event.target).value)">
-          <option value="">Todos los roles</option>
-          @for (rol of roles(); track rol.id) {
-            <option [value]="rol.clave" [selected]="filtroRol() === rol.clave">{{ rol.nombre }}</option>
-          }
-        </select>
+        <app-select-busqueda class="lista-herramientas__filtro" [opciones]="opcRolesFiltro()" [valor]="filtroRol()" (valorChange)="onFiltroRolChange($event)" />
       </div>
 
       @if (lista.filtradas().length === 0) {

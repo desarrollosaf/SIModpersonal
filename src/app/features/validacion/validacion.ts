@@ -6,19 +6,22 @@ import Swal from 'sweetalert2';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { BajasService } from '../../core/services/bajas.service';
-import { ConcentradoValidacion, FilaValidacion, ValidacionService } from '../../core/services/validacion.service';
+import { ConcentradoValidacion, FilaValidacion, ResultadoSaf, ValidacionService } from '../../core/services/validacion.service';
+import { OpcionSel, SelectBusqueda } from '../../shared/select-busqueda/select-busqueda';
 import { QUINCENAS, quincenaActual } from '../bajas/quincenas';
+import { Regresar } from '../../shared/regresar/regresar';
 
-/** Concentrado por quincena de altas, bajas y demás movimientos: validarlos y enviarlos a nómina. */
+/** Estatus de envío a nómina de todos los movimientos: el sistema de nómina toma los pendientes por API y los confirma. */
 @Component({
   selector: 'app-validacion',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, SelectBusqueda, Regresar],
   templateUrl: './validacion.html',
   styleUrl: '../bajas/bajas.scss',
 })
 export class Validacion implements OnInit {
   protected readonly quincenas = QUINCENAS;
+  protected readonly opcQuincenas: OpcionSel[] = QUINCENAS.map((q) => ({ valor: q.numero, etiqueta: q.etiqueta }));
   protected readonly esAdmin: boolean;
   protected readonly puedeCancelar: boolean;
 
@@ -31,15 +34,12 @@ export class Validacion implements OnInit {
   /** 'quincena' = lo de la quincena elegida; 'pendientes' = todo lo que falta por enviar, de cualquier quincena. */
   protected readonly vista = signal<'quincena' | 'pendientes'>('quincena');
   protected readonly pendientes = signal<ConcentradoValidacion | null>(null);
+  /** Altas ya enviadas a nómina que falta registrar en saf (s_usuario y s_users). */
+  protected readonly safPendientes = signal(0);
   protected readonly totalPendientes = computed(() => this.pendientes()?.filas.length ?? 0);
   protected readonly datosVista = computed(() => (this.vista() === 'pendientes' ? this.pendientes() : this.datos()));
 
-  protected readonly resumen = computed(() => this.datosVista()?.resumen ?? { capturada: 0, validada: 0, transmitida: 0, cancelada: 0 });
-  /** Capturadas con documentación incompleta: no se pueden validar hasta completarla. */
-  protected readonly incompletas = computed(
-    () => (this.pendientes()?.filas ?? []).filter((f) => f.estatus === 'capturada' && f.documOk === 'N').length,
-  );
-  protected readonly puedeEnviar = computed(() => this.resumen().validada > 0 && this.resumen().capturada === 0);
+  protected readonly resumen = computed(() => this.datosVista()?.resumen ?? { pendiente: 0, enviado: 0 });
 
   constructor(
     private readonly validacion: ValidacionService,
@@ -62,7 +62,7 @@ export class Validacion implements OnInit {
     this.cargar();
   }
 
-  /** Desde la lista de pendientes, abre la quincena de esa fila para validarla o enviarla. */
+  /** Desde la lista de pendientes, abre la quincena de esa fila. */
   irAQuincena(f: FilaValidacion): void {
     this.anio.set(f.anio);
     this.noQna.set(f.noQna);
@@ -74,6 +74,7 @@ export class Validacion implements OnInit {
     this.cargando.set(true);
     // El contador del botón se mantiene al día después de cada cambio.
     this.validacion.pendientes().subscribe({ next: (p) => this.pendientes.set(p), error: () => undefined });
+    this.validacion.pendientesSaf().subscribe({ next: (r) => this.safPendientes.set(r.pendientes), error: () => undefined });
     this.validacion.listar(this.anio(), this.noQna()).subscribe({
       next: (d) => { this.datos.set(d); this.cargando.set(false); },
       error: (err: HttpErrorResponse) => {
@@ -103,52 +104,29 @@ export class Validacion implements OnInit {
     });
   }
 
-  /** Valida todo lo capturado, de todas las quincenas con pendientes. */
-  validar(): void {
+  /** Informa cuántas altas se registraron en saf y cuáles fallaron (esas quedan pendientes de reintento). */
+  private avisarSaf(saf: ResultadoSaf): void {
+    if (saf.registradas) this.toast.success(`${saf.registradas} persona(s) registrada(s) en saf.`);
+    if (saf.transferidas) this.toast.success(`${saf.transferidas} transferencia(s) aplicada(s) en saf.`);
+    if (saf.yaExistian) this.toast.info(`${saf.yaExistian} ya existía(n) en saf: no se duplicaron.`);
+    if (saf.errores.length) {
+      this.toast.error(`No se pudo registrar en saf: ${saf.errores.map((e) => `${e.folio} (${e.mensaje})`).join('; ')}. Usa "Reintentar en saf".`);
+    }
+  }
+
+  /** Vuelve a registrar en saf las altas que quedaron pendientes o con error. */
+  reintentarSaf(): void {
     this.trabajando.set(true);
-    this.validacion.validarPendientes().subscribe({
-      next: (r) => {
+    this.validacion.reintentarSaf().subscribe({
+      next: (saf) => {
         this.trabajando.set(false);
-        this.toast.success(`Validados: ${r.movimientos} movimiento(s) y ${r.bajas} baja(s).`);
-        if (r.incompletos) {
-          this.toast.error(`${r.incompletos} movimiento(s) con documentación incompleta no se validaron.`);
-        }
+        this.avisarSaf(saf);
         this.cargar();
       },
       error: (err: HttpErrorResponse) => {
         this.trabajando.set(false);
-        this.toast.error(err.error?.message ?? 'No se pudo validar.');
+        this.toast.error(err.error?.message ?? 'No se pudo registrar en saf.');
       },
-    });
-  }
-
-  /** Envía a nómina todo lo validado, de todas las quincenas (un lote por quincena). */
-  enviar(): void {
-    const total = this.resumen().validada;
-    Swal.fire({
-      title: '¿Enviar a nómina?',
-      text: `Se enviarán ${total} movimiento(s) pendientes. Después ya no podrán modificarse ni cancelarse.`,
-      icon: 'question',
-      showCancelButton: true,
-      reverseButtons: true,
-      confirmButtonText: 'Sí, enviar',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: 'var(--brand-primary)',
-    }).then((r) => {
-      if (!r.isConfirmed) return;
-      this.trabajando.set(true);
-      this.validacion.enviarPendientes().subscribe({
-        next: (res) => {
-          this.trabajando.set(false);
-          const lotes = res.lotes.map((l) => `Q${l.noQna}/${l.anio}`).join(', ');
-          this.toast.success(`${res.total} movimiento(s) enviado(s) a nómina (${lotes}).`);
-          this.cargar();
-        },
-        error: (err: HttpErrorResponse) => {
-          this.trabajando.set(false);
-          this.toast.error(err.error?.message ?? 'No se pudo enviar a nómina.');
-        },
-      });
     });
   }
 }

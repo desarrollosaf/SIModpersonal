@@ -17,8 +17,8 @@ export class MovimientoPercepcion extends Model {
   declare id: number;
 
   @ForeignKey(() => Movimiento)
-  @Column({ type: DataType.STRING(6), allowNull: false })
-  declare folio: string;
+  @Column({ type: DataType.INTEGER, allowNull: false, field: 'movimiento_id' })
+  declare movimientoId: number;
 
   @Column({ type: DataType.SMALLINT, allowNull: false })
   declare orden: number;

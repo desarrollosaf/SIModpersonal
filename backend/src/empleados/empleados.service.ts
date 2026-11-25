@@ -43,6 +43,11 @@ export class EmpleadosService {
   ) {}
 
   /** El sistema original identifica al empleado por los primeros 10 caracteres de la CURP. */
+  /** Horas y tarjeta de asistencia registradas en nómina para la CURP. */
+  horarioPorCurp(curp: string) {
+    return this.horarios.findOne({ where: sqlWhere(fn('substr', col('curp'), 1, 10), primeros10(curp)) });
+  }
+
   buscarPorCurp(curp: string) {
     return this.empleados.findOne({
       where: sqlWhere(fn('substr', col('curp'), 1, 10), primeros10(curp)),
@@ -84,7 +89,7 @@ export class EmpleadosService {
         this.horarios.findOne({
           where: sqlWhere(fn('substr', col('curp'), 1, 10), primeros10(curp)),
         }),
-        emp.puestoClave ? this.puestos.findByPk(emp.puestoClave) : null,
+        emp.puestoId ? this.puestos.findByPk(emp.puestoId) : null,
         // Dependencia / dirección / departamento del empleado, según el catálogo de personal (saf).
         this.sUsuarios.findOne({ where: { curp: emp.curp } }),
         this.percepcionesVigentes(curp),
@@ -97,7 +102,7 @@ export class EmpleadosService {
       dependenciaId: personal?.id_Dependencia ?? null,
       direccionId: personal?.id_Direccion ?? null,
       departamentoId: personal?.id_Departamento ?? null,
-      puestoClave: emp.puestoClave,
+      puestoClave: puesto?.clave ?? null,
       puesto: puesto?.descripcion ?? null,
       nivel: puesto?.nivel ?? null,
       rango: emp.rango,
@@ -159,7 +164,7 @@ export class EmpleadosService {
     rango: number,
     tipoNomina: string,
   ): Promise<LineaPercepcion[]> {
-    const puesto = await this.puestos.findByPk(puestoClave);
+    const puesto = await this.puestos.findOne({ where: { clave: puestoClave } });
     if (!puesto) throw new NotFoundException('Puesto inexistente');
     const { impNivel, impRango, impComp } = await this.importesTabulador(
       puesto.nivel,

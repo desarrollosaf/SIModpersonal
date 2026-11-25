@@ -94,3 +94,13 @@ body {
     scroll-behavior: auto;
   }
 }
+
+/* Título de pantalla con el botón Regresar en la misma línea. */
+.titulo-fila {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+  h1 { margin: 0 !important; }
+}

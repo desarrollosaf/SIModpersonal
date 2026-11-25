@@ -7,12 +7,16 @@ import { SubtipoMovimiento } from './subtipo-movimiento.model';
   timestamps: true,
 })
 export class TipoMovimiento extends Model {
-  @Column({ type: DataType.STRING(1), primaryKey: true })
+  @Column({ type: DataType.INTEGER, primaryKey: true, autoIncrement: true })
+  declare id: number;
+
+  /** Código del tipo (A, B, P, T, L). Indexado, no único. */
+  @Column({ type: DataType.STRING(1), allowNull: false })
   declare clave: string;
 
   @Column({ type: DataType.STRING(30), allowNull: false })
   declare nombre: string;
 
-  @HasMany(() => SubtipoMovimiento, 'tipo')
+  @HasMany(() => SubtipoMovimiento, 'tipoMovimientoId')
   declare subtipos: SubtipoMovimiento[];
 }

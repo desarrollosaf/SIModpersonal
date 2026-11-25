@@ -55,6 +55,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/bajas/bitacora').then((m) => m.Bitacora),
       },
       {
+        path: 'administracion/catalogos/:catalogo',
+        canActivate: [roleGuard(['administrador'])],
+        loadComponent: () =>
+          import('./features/administracion/catalogos/catalogo-admin').then((m) => m.CatalogoAdmin),
+      },
+      {
         path: 'administracion/roles',
         canActivate: [roleGuard(['administrador'])],
         loadChildren: () =>

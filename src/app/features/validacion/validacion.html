@@ -1,7 +1,10 @@
 <section class="page">
   <header class="page__header">
-    <h1>Validación y envío a nómina</h1>
-    <p>Concentrado por quincena de altas, bajas y demás movimientos. Primero se validan y después se envían todos juntos a nómina.</p>
+    <div class="titulo-fila">
+      <app-regresar />
+      <h1>Estatus de envío a nómina</h1>
+    </div>
+    <p>Todos los movimientos quedan pendientes por enviar al capturarse. El sistema de nómina los consulta y, al tomarlos, pasan a enviados.</p>
   </header>
 
   <div class="card">
@@ -13,17 +16,13 @@
         </label>
         <label class="campo campo--ancho">
           <span>Quincena</span>
-          <select [ngModel]="noQna()" (ngModelChange)="noQna.set(+$event); cargar()">
-            @for (q of quincenas; track q.numero) {
-              <option [ngValue]="q.numero">{{ q.etiqueta }}</option>
-            }
-          </select>
+          <app-select-busqueda [opciones]="opcQuincenas" [valor]="noQna()" (valorChange)="noQna.set($event); cargar()" />
         </label>
       } @else {
-        <p class="hint">Mostrando todo lo que falta por enviar a nómina, de todas las quincenas.</p>
+        <p class="hint">Mostrando lo que nómina todavía no toma, de todas las quincenas.</p>
       }
       <button type="button" class="btn btn--outline btn-pendientes" [class.activo]="vista() === 'pendientes'" (click)="alternarPendientes()">
-        Movimientos pendientes por enviar ({{ totalPendientes() }})
+        Pendientes por enviar ({{ totalPendientes() }})
       </button>
     </div>
   </div>
@@ -32,44 +31,60 @@
     <div class="encabezado">
       <h2>{{ vista() === 'pendientes' ? 'Pendientes por enviar (todas las quincenas)' : 'Movimientos de la quincena' }}</h2>
       <div class="chips">
-        <span class="chip chip--capturada">Capturados {{ resumen().capturada }}</span>
-        <span class="chip chip--validada">Validados {{ resumen().validada }}</span>
-        <span class="chip chip--transmitida">Enviados {{ resumen().transmitida }}</span>
-        <span class="chip chip--cancelada">Cancelados {{ resumen().cancelada }}</span>
+        <span class="chip chip--pendiente">0 · Pendientes por enviar {{ resumen().pendiente }}</span>
+        <span class="chip chip--enviado">1 · Enviados {{ resumen().enviado }}</span>
       </div>
     </div>
 
     @if (datosVista()?.filas?.length) {
       <div class="tabla-wrap">
-        <table class="tabla">
+        <table class="tabla tabla--validacion">
           <thead>
-            <tr><th>Tipo</th>@if (vista() === 'pendientes') { <th>Quincena</th> }<th>Folio</th><th>RFC / CURP</th><th>Nombre</th><th>Puesto</th><th>Adscripción</th><th>Motivo / subtipo</th><th>Fecha</th><th>Doc.</th><th>Estatus</th><th></th></tr>
+            <tr><th>Tipo</th><th>{{ vista() === 'pendientes' ? 'Folio / Quincena' : 'Folio' }}</th><th>Nombre / RFC</th><th>Puesto</th><th>Adscripción</th><th>Motivo</th><th>Fecha</th><th>Estatus</th><th class="th-acc"></th></tr>
           </thead>
           <tbody>
             @for (f of datosVista()!.filas; track f.clave) {
-              <tr [class.cancelada]="f.estatus === 'cancelada'">
-                <td><span class="tipo tipo--{{ f.tipoMov }}">{{ f.tipo }}</span></td>
-                @if (vista() === 'pendientes') { <td>Q{{ f.noQna }}/{{ f.anio }}</td> }
-                <td>{{ f.folio || '—' }}</td>
-                <td>{{ f.rfc || f.curp }}</td>
-                <td>{{ f.nombre }}</td>
+              <tr>
+                <td class="nowrap"><span class="tipo tipo--{{ f.tipoMov }}">{{ f.tipo }}</span></td>
+                <td class="nowrap">
+                  <strong>{{ f.folio || '—' }}</strong>
+                  @if (vista() === 'pendientes') {
+                    <small class="sub" [title]="'Quincena ' + f.noQna + ' de ' + f.anio">Q{{ f.noQna }} · {{ f.anio }}</small>
+                  }
+                </td>
+                <td>
+                  {{ f.nombre }}
+                  <small class="sub mono">{{ f.rfc || f.curp }}</small>
+                </td>
                 <td>{{ f.puesto }}</td>
                 <td class="chica">{{ f.adscripcion }}</td>
                 <td>{{ f.motivo }}</td>
-                <td>{{ f.fecha }}</td>
+                <td class="nowrap">{{ f.fecha }}</td>
                 <td>
-                  @if (f.documOk === 'S') { <span class="doc doc--ok" title="Documentación completa">✔</span> }
-                  @else if (f.documOk === 'N') { <span class="doc doc--no" title="Documentación incompleta">✖</span> }
-                  @else { — }
+                  <span class="chip" [class.chip--enviado]="f.estatus === 1" [class.chip--pendiente]="f.estatus === 0" [title]="f.estatusMotivo || ''">{{ f.estatus === 1 ? '1 · enviado' : '0 · pendiente' }}</span>
+                  @if (f.estatus === 0 && f.estatusMotivo) {
+                    <small class="saf saf--error" title="Último rechazo de nómina">Nómina: {{ f.estatusMotivo }}</small>
+                  }
+                  @if (f.saf) {
+                    <small class="saf saf--{{ f.saf }}" [title]="f.safError || ''">saf: {{ f.saf }}</small>
+                  }
                 </td>
-                <td><span class="chip chip--{{ f.estatus }}">{{ f.estatus === 'transmitida' ? 'enviada' : f.estatus }}</span></td>
                 <td class="acciones-celda">
                   @if (vista() === 'pendientes') {
-                    <a class="abrir" href="#" (click)="$event.preventDefault(); irAQuincena(f)">Ir a la quincena</a>
-                  } @else if (f.origen === 'movimiento') {
-                    <a class="abrir" [routerLink]="['/movimientos', f.folio]">Abrir</a>
-                  } @else if (puedeCancelar && (f.estatus === 'capturada' || f.estatus === 'validada')) {
-                    <button type="button" class="quitar" aria-label="Cancelar baja" (click)="cancelarBaja(f)">✕</button>
+                    <a class="accion accion--icono" href="#" title="Ir a la quincena de este movimiento" aria-label="Ir a la quincena" (click)="$event.preventDefault(); irAQuincena(f)">
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.2" stroke="currentColor" stroke-width="1.7" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+                    </a>
+                  } @else {
+                    <a class="accion" [routerLink]="['/movimientos', f.folio]" title="Abrir el movimiento para consultarlo o modificarlo">
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3ZM14 7l3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <span>Abrir</span>
+                    </a>
+                    @if (f.tipoMov === 'B' && puedeCancelar && f.estatus === 0) {
+                      <button type="button" class="accion accion--peligro" title="Cancelar baja" aria-label="Cancelar baja" (click)="cancelarBaja(f)">
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" /></svg>
+                        <span>Cancelar</span>
+                      </button>
+                    }
                   }
                 </td>
               </tr>
@@ -81,22 +96,12 @@
       <p class="vacio">{{ cargando() ? 'Cargando…' : (vista() === 'pendientes' ? 'No hay movimientos pendientes por enviar.' : 'No hay movimientos en esta quincena.') }}</p>
     }
 
-    @if (vista() === 'pendientes') {
-      @if (incompletas() > 0) {
-        <p class="hint">{{ incompletas() }} movimiento(s) tienen la documentación incompleta: no se pueden validar hasta completarla (ábrelo y marca "¿Documentación completa?").</p>
-      }
-
-      @if (esAdmin) {
-        <div class="acciones">
-          <button type="button" class="btn btn--outline" [disabled]="trabajando() || !resumen().capturada" (click)="validar()">Validar movimientos</button>
-          <button type="button" class="btn btn--primary" [disabled]="trabajando() || !puedeEnviar()" (click)="enviar()">Enviar a nómina</button>
-        </div>
-        @if (resumen().capturada > 0) {
-          <p class="hint">El botón "Enviar a nómina" se habilita cuando todo lo pendiente está validado.</p>
-        }
-      } @else if (resumen().capturada > 0) {
-        <p class="hint">Los movimientos capturados quedan pendientes de validación por el administrador.</p>
-      }
+    @if (esAdmin && safPendientes() > 0) {
+      <div class="aviso-saf">
+        <span>{{ safPendientes() }} alta(s) o transferencia(s) enviada(s) a nómina todavía no se aplican en saf.</span>
+        <button type="button" class="btn btn--outline" [disabled]="trabajando()" (click)="reintentarSaf()">Reintentar en saf</button>
+      </div>
     }
+
   </div>
 </section>

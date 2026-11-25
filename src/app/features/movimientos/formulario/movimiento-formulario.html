@@ -1,12 +1,17 @@
 <section class="formulario-page">
   <header class="formulario-page__header">
-    <a class="btn btn--outline" routerLink="/movimientos">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-      <span>Regresar</span>
-    </a>
-    <h1>{{ modoEdicion() ? 'Movimiento ' + folio().slice(0, 4) + '-' + folio().slice(4) : 'Captura de movimiento' }}</h1>
+    <div class="titulo-fila">
+      <app-regresar />
+      <h1>{{ modoEdicion() ? 'Movimiento ' + folio().slice(0, 4) + '-' + folio().slice(4) : 'Captura de movimiento' }}</h1>
+    </div>
+    @if (!modoEdicion()) {
+      <button type="button" class="btn btn--outline" (click)="limpiar()">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M19 3l-6.5 6.5M11.2 8.2l4.6 4.6c.5.5.5 1.3 0 1.8l-1.4 1.4-6.4-6.4 1.4-1.4c.5-.5 1.3-.5 1.8 0ZM8 10.2 4.6 13.6c-.9.9-.9 2.4 0 3.3l2.5 2.5c.9.9 2.4.9 3.3 0L13.8 16M7 14l3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Limpiar</span>
+      </button>
+    }
   </header>
 
   @if (transmitido()) {
@@ -27,21 +32,11 @@
         <div class="grid grid--3">
           <div class="campo">
             <label>Tipo de movimiento <span class="req">*</span></label>
-            <select [ngModel]="tipoMov()" (ngModelChange)="cambiarTipo($event)" [disabled]="modoEdicion()">
-              <option value="" disabled>Selecciona una opción</option>
-              @for (t of tipos(); track t.clave) {
-                <option [value]="t.clave">{{ t.nombre }}</option>
-              }
-            </select>
+            <app-select-busqueda [opciones]="opcTipos()" [valor]="tipoMov()" (valorChange)="cambiarTipo($event)" [deshabilitado]="modoEdicion()" />
           </div>
           <div class="campo">
             <label>Subtipo <span class="req">*</span></label>
-            <select [ngModel]="subtipoMov()" (ngModelChange)="subtipoMov.set($event)" [disabled]="!tipoMov() || tipoMov() === 'T'">
-              <option value="" disabled>Selecciona una opción</option>
-              @for (s of subtiposDelTipo(); track s.clave) {
-                <option [value]="s.clave">{{ s.nombre }}</option>
-              }
-            </select>
+            <app-select-busqueda [opciones]="opcSubtipos()" [valor]="subtipoMov()" (valorChange)="subtipoMov.set($event)" [deshabilitado]="!tipoMov() || tipoMov() === 'T'" />
           </div>
           <div class="campo">
             <label>Fecha del movimiento <span class="req">*</span></label>
@@ -49,12 +44,7 @@
           </div>
           <div class="campo">
             <label>Quincena <span class="req">*</span></label>
-            <select [class.is-invalid]="invalido(noQna())" [ngModel]="noQna()" (ngModelChange)="noQna.set($event)">
-              <option [ngValue]="null" disabled>Selecciona una opción</option>
-              @for (q of quincenas; track q.numero) {
-                <option [ngValue]="q.numero">{{ q.etiqueta }}</option>
-              }
-            </select>
+            <app-select-busqueda [opciones]="opcQuincenas" [valor]="noQna()" [invalido]="invalido(noQna())" (valorChange)="noQna.set($event)" />
           </div>
           @if (!esBaja()) {
           <div class="campo">
@@ -71,11 +61,9 @@
         <h2><span class="card__numero">2</span>Empleado</h2>
         @if (eligeDePlantilla()) {
           <p class="hint">Selecciona a la persona a {{ accionPlantilla() }} (personal activo de la plantilla). Sus datos y su adscripción se llenan solos.</p>
-          <app-seleccion-personal [unico]="true" (elegido)="elegirPersonal($event)" />
-          @if (personaElegida(); as persona) {
-            <p class="hint">Puesto actual: <strong>{{ persona.puesto || '—' }}</strong> · {{ persona.adscripcion }}</p>
-          }
+          <app-seleccion-personal [unico]="true" [adscripcion]="false" (elegido)="elegirPersonal($event)" />
         }
+        @if (!eligeDePlantilla() || personaElegida()) {
         <div class="grid grid--3">
           <div class="campo">
             <label>Nombre(s) <span class="req">*</span></label>
@@ -94,6 +82,7 @@
               [ngModel]="segundoApellido()" (ngModelChange)="escribirNombre('segundoApellido', $event)" [readOnly]="eligeDePlantilla()" />
           </div>
         </div>
+        }
         @if (resultadosBusqueda().length && !esAlta() && !eligeDePlantilla()) {
           <div class="campo campo--busqueda campo--resultados">
             <ul class="resultados">
@@ -103,110 +92,156 @@
             </ul>
           </div>
         }
-        <div class="grid grid--3">
-          <div class="campo">
-            <label>C.U.R.P. <span class="req">*</span></label>
-            <input type="text" maxlength="18" class="mayus" [class.is-invalid]="invalido(curp())"
-              [ngModel]="curp()" (ngModelChange)="curp.set($event)" (blur)="alSalirDeCurp()" [readOnly]="eligeDePlantilla()" />
+        @if (eligeDePlantilla()) {
+          @if (personaElegida()) {
+          <div class="grid grid--3">
+            <div class="campo">
+              <label>Usuario (N_Usuario)</label>
+              <input type="text" class="mayus" readonly [value]="personaElegida()?.rfc ?? ''" />
+            </div>
+            <div class="campo">
+              <label>C.U.R.P. <span class="req">*</span></label>
+              <input type="text" class="mayus" readonly [class.is-invalid]="invalido(curp())" [value]="curp()" />
+            </div>
+            <div class="campo">
+              <label>Puesto</label>
+              <input type="text" readonly [value]="personaElegida()?.puesto || ''" [title]="personaElegida()?.puesto || ''" />
+            </div>
           </div>
-          @if (visible('rfc')) {
-            <div class="campo">
-              <label>R.F.C.</label>
-              <input type="text" maxlength="10" class="mayus" [ngModel]="rfc()" (ngModelChange)="rfc.set($event)" [readOnly]="eligeDePlantilla()" />
-            </div>
-            <div class="campo">
-              <label>Homoclave</label>
-              <input type="text" maxlength="3" class="mayus" [ngModel]="homoclave()" (ngModelChange)="homoclave.set($event)" [readOnly]="eligeDePlantilla()" />
-            </div>
           }
-        </div>
+        } @else {
+        <div class="grid grid--3">
+            <div class="campo">
+              <label>C.U.R.P. <span class="req">*</span></label>
+              <input type="text" maxlength="18" class="mayus" [class.is-invalid]="invalido(curp())"
+                [ngModel]="curp()" (ngModelChange)="curp.set($event)" (blur)="alSalirDeCurp()" [readOnly]="eligeDePlantilla()" />
+            </div>
+            @if (visible('rfc')) {
+              <div class="campo">
+                <label>R.F.C. @if (esAlta()) { <span class="req">*</span> }</label>
+                <input type="text" maxlength="10" class="mayus" [class.is-invalid]="esAlta() && invalido(rfc())" (blur)="verificarIdentidad()" [ngModel]="rfc()" (ngModelChange)="rfc.set($event)" [readOnly]="eligeDePlantilla()" />
+              </div>
+              <div class="campo">
+                <label>Homoclave</label>
+                <input type="text" maxlength="3" class="mayus" [ngModel]="homoclave()" (ngModelChange)="homoclave.set($event)" [readOnly]="eligeDePlantilla()" />
+              </div>
+            }
+          </div>
+        }
+        @if (personaElegida() || (modoEdicion() && tipoMov() === 'T')) {
+          <div class="grid grid--3 adscripcion-actual">
+            <div class="campo">
+              <label>Dependencia @if (tipoMov() === 'T') { anterior }</label>
+              <input type="text" readonly [value]="adscActual().dependencia" [title]="adscActual().dependencia" />
+            </div>
+            <div class="campo">
+              <label>Dirección @if (tipoMov() === 'T') { anterior }</label>
+              <input type="text" readonly [value]="adscActual().direccion" [title]="adscActual().direccion" />
+            </div>
+            <div class="campo">
+              <label>Departamento @if (tipoMov() === 'T') { anterior }</label>
+              <input type="text" readonly [value]="adscActual().departamento" [title]="adscActual().departamento" />
+            </div>
+          </div>
+        }
+        @if (esAlta() && avisosIdentidad().length) {
+          <ul class="avisos-identidad">
+            @for (p of avisosIdentidad(); track p) { <li>{{ p }}</li> }
+          </ul>
+        }
       </div>
 
+      @if (esTransferencia()) {
       <div class="card">
-        <h2><span class="card__numero">3</span>Puesto y contratación</h2>
+        <h2><span class="card__numero">3</span>Nueva adscripción</h2>
+        <div class="grid grid--3">
+          <div class="campo">
+            <label>Dependencia <span class="req">*</span></label>
+            <app-select-busqueda [opciones]="opcDependencias()" [valor]="dependenciaId()" [invalido]="invalido(dependenciaId())" (valorChange)="cambiarDependencia($event)" />
+          </div>
+          <div class="campo">
+            <label>Dirección</label>
+            <app-select-busqueda [opciones]="opcDirecciones()" [valor]="direccionId()" (valorChange)="cambiarDireccion($event)" [deshabilitado]="dependenciaId() == null" />
+          </div>
+          <div class="campo">
+            <label>Departamento</label>
+            <app-select-busqueda [opciones]="opcDepartamentos()" [valor]="departamentoId()" (valorChange)="departamentoId.set($event)" [deshabilitado]="direccionId() == null" />
+          </div>
+          <div class="campo campo--full">
+            <label>Observaciones</label>
+            <textarea maxlength="250" [ngModel]="obs()" (ngModelChange)="obs.set($event)"></textarea>
+          </div>
+        </div>
+      </div>
+      } @else if (esLicencia()) {
+      <div class="card">
+        <h2><span class="card__numero">3</span>Periodo</h2>
+        <div class="grid grid--3">
+          <div class="campo">
+            <label>Fecha de inicio <span class="req">*</span></label>
+            <input type="date" [class.is-invalid]="invalido(fAlta())" [ngModel]="fAlta()" (ngModelChange)="fAlta.set($event)" />
+          </div>
+          <div class="campo">
+            <label>Fecha de fin <span class="req">*</span></label>
+            <input type="date" [class.is-invalid]="invalido(fTerm())" [min]="fAlta()" [ngModel]="fTerm()" (ngModelChange)="fTerm.set($event)" />
+          </div>
+          <div class="campo campo--full">
+            <label>Observaciones</label>
+            <textarea maxlength="250" [ngModel]="obs()" (ngModelChange)="obs.set($event)"></textarea>
+          </div>
+        </div>
+      </div>
+      } @else {
+      <div class="card">
+        <h2><span class="card__numero">3</span>{{ tipoMov() === 'P' ? 'Detalles del puesto' : 'Puesto y contratación' }}</h2>
         <div class="grid grid--3">
           @if (visible('ads')) {
             <div class="campo">
-              <label>Dependencia <span class="req">*</span></label>
-              <select [class.is-invalid]="invalido(dependenciaId())" [ngModel]="dependenciaId()" (ngModelChange)="cambiarDependencia($event)">
-                <option [ngValue]="null">Selecciona una opción</option>
-                @for (d of dependencias(); track d.id) {
-                  <option [ngValue]="d.id">{{ d.nombre }}</option>
-                }
-              </select>
+              <label>Dependencia @if (tipoMov() === 'T') { nueva } <span class="req">*</span></label>
+              <app-select-busqueda [opciones]="opcDependencias()" [valor]="dependenciaId()" [invalido]="invalido(dependenciaId())" (valorChange)="cambiarDependencia($event)" />
             </div>
             <div class="campo">
-              <label>Dirección</label>
-              <select [ngModel]="direccionId()" (ngModelChange)="cambiarDireccion($event)" [disabled]="dependenciaId() == null">
-                <option [ngValue]="null">Selecciona una opción</option>
-                @for (d of direcciones(); track d.id) {
-                  <option [ngValue]="d.id">{{ d.nombre }}</option>
-                }
-              </select>
+              <label>Dirección @if (tipoMov() === 'T') { nueva }</label>
+              <app-select-busqueda [opciones]="opcDirecciones()" [valor]="direccionId()" (valorChange)="cambiarDireccion($event)" [deshabilitado]="dependenciaId() == null" />
             </div>
             <div class="campo">
-              <label>Departamento</label>
-              <select [ngModel]="departamentoId()" (ngModelChange)="departamentoId.set($event)" [disabled]="direccionId() == null">
-                <option [ngValue]="null">Selecciona una opción</option>
-                @for (d of departamentos(); track d.id) {
-                  <option [ngValue]="d.id">{{ d.nombre }}</option>
-                }
-              </select>
+              <label>Departamento @if (tipoMov() === 'T') { nuevo }</label>
+              <app-select-busqueda [opciones]="opcDepartamentos()" [valor]="departamentoId()" (valorChange)="departamentoId.set($event)" [deshabilitado]="direccionId() == null" />
             </div>
           }
           @if (visible('puesto')) {
             <div class="campo">
               <label>Puesto <span class="req">*</span></label>
-              <select [class.is-invalid]="invalido(puestoClave())" [ngModel]="puestoNombre()" (ngModelChange)="cambiarPuesto($event)">
-                <option value="">Selecciona una opción</option>
-                @for (n of nombresPuesto(); track n) {
-                  <option [value]="n">{{ n }}</option>
-                }
-              </select>
+              <app-select-busqueda
+                [opciones]="nombresPuesto()"
+                [valor]="puestoNombre()"
+                [invalido]="invalido(puestoClave())"
+                (valorChange)="cambiarPuesto($event)"
+              />
             </div>
           }
           @if (visible('nivel')) {
             <div class="campo">
               <label>Nivel <span class="req">*</span></label>
-              <select [class.is-invalid]="invalido(puestoClave())" [ngModel]="puestoClave()" (ngModelChange)="cambiarNivel($event)" [disabled]="!puestoNombre()">
-                <option value="">Selecciona una opción</option>
-                @for (o of opcionesNivel(); track o.clave) {
-                  <option [value]="o.clave">{{ o.etiqueta }}</option>
-                }
-              </select>
+              <app-select-busqueda [opciones]="opcNiveles()" [valor]="puestoClave()" [invalido]="invalido(puestoClave())" (valorChange)="cambiarNivel($event)" [deshabilitado]="!puestoNombre()" />
             </div>
           }
           @if (visible('rango')) {
             <div class="campo">
               <label>Rango <span class="req">*</span></label>
-              <select [class.is-invalid]="invalido(rango())" [ngModel]="rango()" (ngModelChange)="rango.set($event)" [disabled]="nivel() == null">
-                <option [ngValue]="null">Selecciona una opción</option>
-                @for (r of opcionesRango(); track r) {
-                  <option [ngValue]="r">{{ r }}</option>
-                }
-              </select>
+              <app-select-busqueda [opciones]="opcRangos()" [valor]="rango()" [invalido]="invalido(rango())" (valorChange)="rango.set($event)" [deshabilitado]="nivel() == null" />
             </div>
           }
           @if (visible('tipCon')) {
             <div class="campo">
               <label>Forma de contratación @if (esAlta()) { <span class="req">*</span> }</label>
-              <select [class.is-invalid]="esAlta() && invalido(tipCon())" [ngModel]="tipCon()" (ngModelChange)="tipCon.set($event)">
-                <option value="">Selecciona una opción</option>
-                @for (f of fijos()?.formasContratacion; track f.clave) {
-                  <option [value]="f.clave">{{ f.nombre }}</option>
-                }
-              </select>
+              <app-select-busqueda [opciones]="opcFormas()" [valor]="tipCon()" [invalido]="esAlta() && invalido(tipCon())" (valorChange)="tipCon.set($event)" />
             </div>
           }
           @if (visible('tipoNomina')) {
             <div class="campo">
               <label>Tipo de nómina <span class="req">*</span></label>
-              <select [ngModel]="tipoNomina()" (ngModelChange)="cambiarNomina($event)">
-                <option value="">Selecciona una opción</option>
-                @for (t of fijos()?.tiposNomina; track t.clave) {
-                  <option [value]="t.clave">{{ t.nombre }}</option>
-                }
-              </select>
+              <app-select-busqueda [opciones]="opcNominas()" [valor]="tipoNomina()" (valorChange)="cambiarNomina($event)" />
             </div>
           }
           @if (visible('fAlta')) {
@@ -221,11 +256,35 @@
               <input type="date" [class.is-invalid]="tipoMov() === 'B' && invalido(fTerm())" [ngModel]="fTerm()" (ngModelChange)="fTerm.set($event)" />
             </div>
           }
-          @if (visible('reemp')) {
+          @if (visible('reemp') && reemp()) {
             <div class="campo campo--full">
               <label>En sustitución de</label>
               <input type="text" class="mayus" [ngModel]="reemp()" (ngModelChange)="reemp.set($event)" />
             </div>
+          }
+          @if (esAlta()) {
+            <div class="campo campo--full">
+              <label class="check">
+                <input type="checkbox" [checked]="sustituyePlaza()" (change)="alternarSustitucion($any($event.target).checked)" />
+                <span>¿Sustituye alguna plaza?</span>
+              </label>
+            </div>
+            @if (sustituyePlaza()) {
+              <div class="campo campo--full">
+                <label>Persona a la que sustituye <span class="req">*</span></label>
+                <app-seleccion-personal [unico]="true" [adscripcion]="false" (elegido)="elegirSustituido($event)" />
+              </div>
+              @if (sustituido(); as s) {
+                <div class="campo campo--dos">
+                  <label>Nombre</label>
+                  <input type="text" readonly [value]="s.nombre" [title]="s.nombre" />
+                </div>
+                <div class="campo">
+                  <label>Puesto</label>
+                  <input type="text" readonly [value]="s.puesto" [title]="s.puesto" />
+                </div>
+              }
+            }
           }
         </div>
       </div>
@@ -236,12 +295,7 @@
           @if (visible('horario')) {
             <div class="campo">
               <label>Horario</label>
-              <select [ngModel]="horario()" (ngModelChange)="horario.set($event)">
-                <option value="">Selecciona una opción</option>
-                @for (h of fijos()?.horarios; track h.clave) {
-                  <option [value]="h.clave">{{ h.nombre }}</option>
-                }
-              </select>
+              <app-select-busqueda [opciones]="opcHorarios()" [valor]="horario()" (valorChange)="horario.set($event)" />
             </div>
           }
           @if (visible('horas')) {
@@ -257,11 +311,7 @@
           @if (visible('tarj')) {
             <div class="campo">
               <label>Tarjeta de asistencia</label>
-              <select [ngModel]="tarj()" (ngModelChange)="tarj.set($event === null ? null : +$event)">
-                <option [ngValue]="null">Selecciona una opción</option>
-                <option [ngValue]="1">SÍ</option>
-                <option [ngValue]="0">NO</option>
-              </select>
+              <app-select-busqueda [opciones]="opcSiNoNum" [valor]="tarj()" (valorChange)="tarj.set($event)" />
             </div>
           }
           @if (visible('ctaBan')) {
@@ -272,6 +322,8 @@
           }
         </div>
       </div>
+
+      }
 
       @if (visible('percepciones')) {
         <div class="card">
@@ -295,7 +347,7 @@
                 </label>
               }
             } @else {
-              <p class="hint">Elige el puesto, el nivel y el rango para ver las percepciones del tabulador.</p>
+              <p class="hint">{{ faltaParaTabulador() }}</p>
             }
           </div>
           <table class="percepciones">
@@ -306,12 +358,7 @@
               @for (p of percepciones(); track $index) {
                 <tr>
                   <td>
-                    <select [ngModel]="p.cve" (ngModelChange)="cambiarPercepcion($index, { cve: +$event })">
-                      <option [ngValue]="0">Selecciona una opción</option>
-                      @for (c of clavesCapturables(); track c.cve) {
-                        <option [ngValue]="c.cve">{{ c.cve }} · {{ c.descCorta || c.descripcion }}</option>
-                      }
-                    </select>
+                    <app-select-busqueda [opciones]="opcClaves()" [valor]="p.cve || null" (valorChange)="cambiarPercepcion($index, { cve: +$event })" />
                   </td>
                   <td>{{ descripcionDe(p.cve) || p.descripcion }}</td>
                   <td class="partida">{{ partidaDe(p.cve) }}</td>
@@ -335,6 +382,7 @@
         </div>
       }
 
+      @if (!esLicencia() && !esTransferencia()) {
       <div class="card">
         <h2><span class="card__numero">6</span>Observaciones y documentación</h2>
         <div class="campo">
@@ -344,14 +392,11 @@
         @if (visible('documOk')) {
           <div class="campo campo--corto">
             <label>¿Documentación completa?</label>
-            <select [ngModel]="documOk()" (ngModelChange)="documOk.set($event)">
-              <option value="" disabled>Selecciona una opción</option>
-              <option value="S">SÍ</option>
-              <option value="N">NO</option>
-            </select>
+            <app-select-busqueda [opciones]="opcSiNo" [valor]="documOk()" (valorChange)="documOk.set($event)" />
           </div>
         }
       </div>
+      }
       } @else {
       <div class="card">
         <h2><span class="card__numero">2</span>Personal a dar de baja</h2>

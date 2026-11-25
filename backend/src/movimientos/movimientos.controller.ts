@@ -33,6 +33,25 @@ export class MovimientosController {
     return this.movimientos.listar(filtro);
   }
 
+  /** Datos del puesto actual de una persona (para pre-llenar una promoción). */
+  @Get('datos-puesto')
+  @Roles('administrador', 'capturista')
+  datosPuesto(@Query('curp') curp = '') {
+    return this.movimientos.datosPuesto(curp);
+  }
+
+  /** Avisa si el RFC y la CURP de una alta coinciden y son únicos en saf (para mostrarlo antes de guardar). */
+  @Get('verificar-identidad')
+  @Roles('administrador', 'capturista')
+  async verificarIdentidad(
+    @Query('rfc') rfc = '',
+    @Query('curp') curp = '',
+    @Query('subtipo') subtipo = 'NUE',
+    @Query('folio') folio?: string,
+  ) {
+    return { problemas: await this.movimientos.verificarIdentidad(rfc, curp, subtipo, folio) };
+  }
+
   @Get('siguiente-folio')
   @Roles('administrador', 'capturista')
   siguienteFolio(@Query('anio') anio?: string) {
@@ -72,13 +91,6 @@ export class MovimientosController {
   ) {
     return this.movimientos.actualizar(folio, dto, rfcDe(req));
   }
-
-  @Post(':folio/transmitir')
-  @Roles('administrador')
-  transmitir(@Param('folio') folio: string, @Req() req: Request) {
-    return this.movimientos.transmitir(folio, rfcDe(req));
-  }
-
   @Delete(':folio')
   @Roles('administrador')
   eliminar(@Param('folio') folio: string, @Req() req: Request) {
