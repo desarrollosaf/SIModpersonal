@@ -1,3 +1,4 @@
+import { datosDeCurp, errorDeCurp } from '../common/curp.util';
 import {
   BadRequestException,
   ConflictException,
@@ -640,6 +641,9 @@ export class MovimientosService {
     const curp = dto.curp.trim().toUpperCase();
 
     if (esAlta) {
+      // En una alta la CURP se captura a mano: se revisa su estructura y dígito verificador.
+      const errorCurp = errorDeCurp(curp);
+      if (errorCurp) throw new BadRequestException(errorCurp);
       const rfcAlta = dto.rfc?.trim().toUpperCase() ?? '';
       if (rfcAlta.length !== 10) {
         throw new BadRequestException('El RFC (10 caracteres) es obligatorio en una alta');
@@ -789,7 +793,10 @@ export class MovimientosService {
         nombres,
         primerApellido,
         segundoApellido,
-        sexo: dto.sexo ?? null,
+        // En las altas salen de la CURP (ya validada), no de lo que mande el cliente.
+        sexo: (esAlta ? datosDeCurp(curp)?.sexo : dto.sexo) ?? null,
+        fechaNacimiento: esAlta ? (datosDeCurp(curp)?.fechaNacimiento ?? null) : null,
+        entidadNacimiento: esAlta ? (datosDeCurp(curp)?.entidadNacimiento ?? null) : null,
         adsAnt: null,
         adsAct: null,
         dependenciaId: dto.dependenciaId || null,

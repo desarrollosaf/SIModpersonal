@@ -1,3 +1,4 @@
+import { datosDeCurp, errorDeCurp } from '../../../shared/utils/curp';
 import { Component, computed, effect, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DecimalPipe } from '@angular/common';
@@ -10,7 +11,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import {
   OpcionCatalogo, CatalogosFijos, CatalogosService, CatPercepcion, EmpleadoBusqueda, Puesto, TipoMovimiento,
 } from '../../../core/services/catalogos.service';
-import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion } from '../../../core/services/movimientos.service';
+import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion, ResultadoRenapo } from '../../../core/services/movimientos.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { BajasService, PersonalBaja } from '../../../core/services/bajas.service';
 import { PanelBajas } from '../../bajas/panel-bajas';
@@ -456,6 +457,79 @@ export class MovimientoFormulario {
     this.cargarPrellenado(e.curp);
   }
 
+  /** Error de estructura o dígito verificador de la CURP capturada en una alta (null si es válida o aún no se captura). */
+  protected readonly errorCurp = computed(() => {
+    const curp = this.curp().trim();
+    return this.esAlta() && curp.length > 0 ? errorDeCurp(curp) : null;
+  });
+
+  /** Sexo, fecha y entidad de nacimiento de la alta, tomados de la CURP. */
+  protected readonly nacimiento = computed(() => {
+    const d = datosDeCurp(this.curp());
+    if (!d) return { sexo: '', fecha: '', entidad: '' };
+    const sexo = { H: 'HOMBRE', M: 'MUJER', X: 'NO BINARIO' }[d.sexo] ?? d.sexo;
+    return { sexo, fecha: d.fechaNacimiento.split('-').reverse().join('/'), entidad: d.entidadNacimiento };
+  });
+
+  /** Respuesta de RENAPO y la CURP a la que corresponde: si se edita la CURP, deja de mostrarse. */
+  private readonly consultaRenapo = signal<{ curp: string; r: ResultadoRenapo } | null>(null);
+  protected readonly consultandoRenapo = signal(false);
+  protected readonly renapo = computed(() => {
+    const c = this.consultaRenapo();
+    return c && c.curp === this.curp().trim().toUpperCase() ? c.r : null;
+  });
+
+  /**
+   * En una alta nueva el nombre se toma de la CURP (RENAPO): los campos se habilitan cuando ya se llenó,
+   * o si el servicio no está disponible, para no impedir la captura.
+   */
+  protected readonly nombreBloqueado = computed(() => {
+    if (!this.esAlta() || this.modoEdicion()) return false;
+    const estado = this.renapo()?.estado;
+    return estado !== 'encontrada' && estado !== 'no_disponible';
+  });
+
+  /** Si cambia la CURP después de consultarla, el nombre traído de RENAPO ya no corresponde. */
+  cambiarCurp(valor: string): void {
+    this.curp.set(valor);
+    const consulta = this.consultaRenapo();
+    if (!consulta || consulta.curp === valor.trim().toUpperCase()) return;
+    if (consulta.r.estado === 'encontrada' && !this.modoEdicion()) {
+      this.nombres.set('');
+      this.primerApellido.set('');
+      this.segundoApellido.set('');
+    }
+    this.consultaRenapo.set(null);
+  }
+
+  verificarEnRenapo(): void {
+    const curp = this.curp().trim().toUpperCase();
+    if (!curp || this.errorCurp() || this.consultandoRenapo()) return;
+    this.consultandoRenapo.set(true);
+    this.movimientos.verificarRenapo(curp).subscribe({
+      next: (r) => {
+        this.consultaRenapo.set({ curp, r });
+        this.consultandoRenapo.set(false);
+        // Si existe, el nombre oficial se llena solo (no hace nada si mientras tanto se cambió la CURP).
+        this.usarDatosRenapo();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.consultandoRenapo.set(false);
+        const mensaje = err.error?.message ?? 'No se pudo consultar RENAPO.';
+        this.consultaRenapo.set({ curp, r: { estado: 'no_disponible', mensaje } });
+        this.toast.error(mensaje);
+      },
+    });
+  }
+
+  private usarDatosRenapo(): void {
+    const d = this.renapo()?.datos;
+    if (!d) return;
+    this.nombres.set(d.nombres);
+    this.primerApellido.set(d.primerApellido);
+    this.segundoApellido.set(d.segundoApellido);
+  }
+
   /** Avisos del RFC y la CURP de una alta (no coinciden o ya existen en saf). */
   protected readonly avisosIdentidad = signal<string[]>([]);
 
@@ -726,6 +800,7 @@ export class MovimientoFormulario {
     if (this.tipoMov() && !this.subtipoMov()) f.push('Selecciona el subtipo');
     if (!this.noQna() || this.noQna()! < 1 || this.noQna()! > 24) f.push('La quincena debe estar entre 1 y 24');
     if (!this.curp().trim()) f.push('La CURP no puede ir en blanco');
+    else if (this.errorCurp()) f.push(this.errorCurp()!);
     if (!this.nombres().trim()) f.push('El nombre(s) no puede ir en blanco');
     if (!this.primerApellido().trim()) f.push('El primer apellido no puede ir en blanco');
     if (this.visible('ads') && !this.dependenciaId()) f.push('La dependencia no puede ir en blanco');

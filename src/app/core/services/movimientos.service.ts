@@ -150,6 +150,12 @@ function aParams(filtro: FiltroMovimientos): HttpParams {
   return params;
 }
 
+export interface ResultadoRenapo {
+  estado: 'encontrada' | 'no_encontrada' | 'no_disponible';
+  mensaje: string;
+  datos?: { curp: string; nombres: string; primerApellido: string; segundoApellido: string; sexo: string; fechaNacimiento: string; entidad: string; statusCurp: string; statusCurpDesc: string };
+}
+
 @Injectable({ providedIn: 'root' })
 export class MovimientosService {
   private readonly url = `${environment.apiUrl}/movimientos`;
@@ -174,6 +180,11 @@ export class MovimientosService {
     return this.http.get<{ problemas: string[] }>(`${this.url}/verificar-identidad`, {
       params: { rfc, curp, subtipo, ...(folio ? { folio } : {}) },
     });
+  }
+
+  /** Consulta la CURP ante RENAPO (Verificamex). Cada consulta nueva consume tokens. */
+  verificarRenapo(curp: string): Observable<ResultadoRenapo> {
+    return this.http.post<ResultadoRenapo>(this.url.replace(/movimientos$/, 'curp/verificar'), { curp });
   }
 
   siguienteFolio(anio?: string): Observable<{ folio: string }> {

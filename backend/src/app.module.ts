@@ -12,6 +12,7 @@ import { TDepartamento } from './database/models/t-departamento.model';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { CurpModule } from './curp/curp.module';
 import { CatalogosModule } from './catalogos/catalogos.module';
 import { CatalogosAdminModule } from './admin-catalogos/catalogos-admin.module';
 import { EmpleadosModule } from './empleados/empleados.module';
@@ -78,6 +79,7 @@ interface ConnectionConfig {
     MovimientosModule,
     BajasModule,
     ValidacionModule,
+    CurpModule,
   ],
   controllers: [AppController],
   providers: [AppService],

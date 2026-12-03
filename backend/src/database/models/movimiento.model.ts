@@ -52,6 +52,12 @@ export class Movimiento extends Model {
   @Column({ type: DataType.STRING(1), allowNull: true })
   declare sexo: string | null;
 
+  @Column({ type: DataType.DATEONLY, allowNull: true, field: 'fecha_nacimiento' })
+  declare fechaNacimiento: string | null;
+
+  @Column({ type: DataType.STRING(40), allowNull: true, field: 'entidad_nacimiento' })
+  declare entidadNacimiento: string | null;
+
   @Column({ type: DataType.INTEGER, allowNull: true, field: 'ads_ant' })
   declare adsAnt: number | null;
 
