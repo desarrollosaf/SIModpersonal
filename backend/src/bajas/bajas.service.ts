@@ -1,3 +1,4 @@
+import { partesNombre } from '../common/nombre.util';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/sequelize';
 import { Op, Transaction } from 'sequelize';
@@ -18,25 +19,6 @@ import { TDireccion } from '../database/models/t-direccion.model';
 import { TDepartamento } from '../database/models/t-departamento.model';
 import { fechaHoyMexico } from '../common/fecha-mexico.util';
 import { CrearBajasDto } from './dto/bajas.dto';
-
-/**
- * s_usuario guarda el nombre completo en Nombre como "PATERNO MATERNO NOMBRES". Si trae los apellidos en
- * A_Paterno / A_Materno se usan; si no, se separa por posición (apellidos compuestos se corrigen en pantalla).
- */
-function partesNombre(u: SUsuario) {
-  const completo = (u.Nombre ?? '').trim().replace(/\s+/g, ' ');
-  const paterno = (u.A_Paterno && u.A_Paterno !== 'NULL' ? u.A_Paterno : '').trim();
-  const materno = (u.A_Materno && u.A_Materno !== 'NULL' ? u.A_Materno : '').trim();
-  if (paterno) {
-    const apellidos = [paterno, materno].filter(Boolean).join(' ');
-    const nombres = completo.startsWith(apellidos) ? completo.slice(apellidos.length).trim() : completo;
-    return { nombres, primerApellido: paterno, segundoApellido: materno };
-  }
-  const p = completo.split(' ').filter(Boolean);
-  if (p.length <= 1) return { nombres: '', primerApellido: p[0] ?? '', segundoApellido: '' };
-  if (p.length === 2) return { nombres: p[1], primerApellido: p[0], segundoApellido: '' };
-  return { nombres: p.slice(2).join(' '), primerApellido: p[0], segundoApellido: p[1] };
-}
 
 const nombreCompleto = (u: SUsuario) =>
   [u.Nombre, u.A_Paterno, u.A_Materno].filter((p) => p && p !== 'NULL').join(' ').trim();
@@ -61,7 +43,7 @@ export class BajasService {
 
   /** Motivos de baja (subtipos del tipo B). */
   motivos() {
-    return this.subtipos.findAll({ where: { tipo: 'B' }, order: [['nombre', 'ASC']] });
+    return this.subtipos.findAll({ where: { tipo: 'B', activo: true }, order: [['nombre', 'ASC']] });
   }
 
   // ------------------------------------------------------- selección de personal
@@ -92,7 +74,7 @@ export class BajasService {
 
     const ocupados = await this.movs.findAll({
       attributes: ['rfc'],
-      where: { tipoMov: 'B', rfc: { [Op.in]: filas.map((f) => f.N_Usuario) } },
+      where: { origen: 'SISTEMA', tipoMov: 'B', rfc: { [Op.in]: filas.map((f) => f.N_Usuario) } },
     });
     const bloqueados = new Set(ocupados.map((o) => o.rfc));
     const disponibles = filas.filter((f) => !bloqueados.has(f.N_Usuario)).slice(0, limite);
@@ -131,14 +113,21 @@ export class BajasService {
     if (sinCurp.length) {
       throw new BadRequestException(`No tienen CURP completa en la plantilla: ${sinCurp.map((p) => nombreCompleto(p)).join(', ')}`);
     }
-    const yaEnBaja = await this.movs.findAll({ where: { tipoMov: 'B', rfc: { [Op.in]: personas.map((p) => p.N_Usuario) } } });
+    const yaEnBaja = await this.movs.findAll({ where: { origen: 'SISTEMA', tipoMov: 'B', rfc: { [Op.in]: personas.map((p) => p.N_Usuario) } } });
     if (yaEnBaja.length) {
       throw new ConflictException(`Ya tienen una baja registrada: ${yaEnBaja.map((b) => `${b.nombre} (${b.rfc})`).join(', ')}`);
     }
 
     let creadas = 0;
     for (const p of personas) {
-      const partes = partesNombre(p);
+      // Si ya se corrigió su nombre en un movimiento anterior, se respeta; si no, se separa el de la plantilla.
+      const previo = await this.movs.findOne({
+        where: { origen: 'SISTEMA', rfc: p.N_Usuario, primerApellido: { [Op.ne]: null } },
+        order: [['id', 'DESC']],
+      });
+      const partes = previo?.nombres && previo.primerApellido
+        ? { nombres: previo.nombres, primerApellido: previo.primerApellido, segundoApellido: previo.segundoApellido }
+        : partesNombre(p);
       const mov = await this.movimientosSvc.crear(
         {
           fecMov: dto.fechaBaja,
@@ -179,9 +168,8 @@ export class BajasService {
   }
 
   private async porQuincena(anio: number, noQna: number) {
-    const aa = String(anio).slice(2);
     return this.movs.findAll({
-      where: { tipoMov: 'B', noQna, [Op.and]: [this.sequelize.where(this.sequelize.fn('substr', this.sequelize.col('folio'), 5, 2), aa)] },
+      where: { tipoMov: 'B', noQna, anio },
       order: [['nombre', 'ASC']],
     });
   }
@@ -212,7 +200,7 @@ export class BajasService {
     return filas.map((m) => ({
       id: m.id,
       folio: m.folio,
-      anio: 2000 + Number(m.folio.slice(4, 6)),
+      anio: m.anio,
       noQna: m.noQna,
       rfc: m.rfc ?? '',
       curp: m.curp,
@@ -232,10 +220,10 @@ export class BajasService {
 
   /** Quincenas que tienen bajas (más recientes primero), con el conteo por estatus. Para saltar a la que tiene pendientes. */
   async quincenas() {
-    const filas = await this.movs.findAll({ where: { tipoMov: 'B' }, attributes: ['folio', 'noQna', 'estatus'] });
+    const filas = await this.movs.findAll({ where: { tipoMov: 'B' }, attributes: ['anio', 'noQna', 'estatus'] });
     const mapa = new Map<string, { anio: number; noQna: number; pendiente: number; enviado: number }>();
     for (const m of filas) {
-      const anio = 2000 + Number(m.folio.slice(4, 6));
+      const anio = m.anio;
       const k = `${anio}-${m.noQna}`;
       const q = mapa.get(k) ?? { anio, noQna: m.noQna, pendiente: 0, enviado: 0 };
       q[this.estatusDe(m) === 1 ? 'enviado' : 'pendiente']++;

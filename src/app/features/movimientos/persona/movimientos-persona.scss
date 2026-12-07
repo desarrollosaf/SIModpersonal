@@ -1,0 +1,74 @@
+:host { display: block; }
+.page { display: flex; flex-direction: column; gap: 1.1rem; }
+.titulo-fila h1 { margin: 0; font-size: 1.5rem; color: var(--brand-ink); }
+.card { background: #fff; border: 1px solid var(--brand-border); border-radius: 16px; padding: 1.5rem; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05); }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.9rem; }
+.error { color: var(--brand-danger); }
+.vacio { margin: 0; padding: 1.5rem; text-align: center; color: var(--brand-muted); }
+
+.perfil__cabeza {
+  display: flex; align-items: center; gap: 1rem; padding-bottom: 1.1rem; margin-bottom: 1.1rem; border-bottom: 1px solid var(--brand-border);
+  h2 { margin: 0; font-size: 1.35rem; color: var(--brand-ink); }
+  p { margin: 0.2rem 0 0; color: var(--brand-muted); }
+}
+.avatar {
+  flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+  font-weight: 700; font-size: 1.1rem; color: var(--brand-primary); background: var(--brand-primary-soft);
+}
+.datos {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 0;
+  dt { font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--brand-muted); }
+  dd { margin: 0.2rem 0 0; color: var(--brand-ink); font-size: 0.92rem; }
+}
+
+.historial__cabeza {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.8rem;
+  h2 { margin: 0; font-size: 1.1rem; color: var(--brand-ink); }
+}
+.filtros { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.filtro {
+  padding: 0.35rem 0.8rem; border: 1.5px solid var(--brand-border); border-radius: 999px; background: #fff;
+  font: inherit; font-size: 0.8rem; color: var(--brand-ink); cursor: pointer;
+  b { margin-left: 0.25rem; color: var(--brand-muted); }
+  &--activo { border-color: var(--brand-primary); background: var(--brand-primary); color: #fff; b { color: #fff; } }
+}
+
+.anio { margin: 1.4rem 0 0.6rem; font-size: 0.95rem; color: var(--brand-muted); }
+.linea { display: flex; flex-direction: column; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.mov {
+  --tono: #6b7280; --fondo: #f1f2f3;
+  display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; align-items: center; gap: 1rem;
+  padding: 0.85rem 1rem; border: 1px solid var(--brand-border); border-left: 4px solid var(--tono); border-radius: 12px;
+  &--A { --tono: #3b6b12; --fondo: #e4f3d4; }
+  &--B { --tono: #8f1f19; --fondo: #fdecea; }
+  &--P { --tono: #2c4a9a; --fondo: #e8eefc; }
+  &--T { --tono: #8a5a00; --fondo: #fff3d6; }
+  &--L { --tono: #5b2a86; --fondo: #efe6f7; }
+
+  p { margin: 0.2rem 0 0; }
+  &__fecha {
+    display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+    b { font-size: 1.25rem; color: var(--brand-ink); }
+    span { font-size: 0.74rem; text-transform: uppercase; color: var(--brand-muted); }
+  }
+  &__titulo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--brand-ink); font-size: 0.9rem; }
+  &__puesto { font-size: 0.86rem; color: var(--brand-ink); }
+  &__ads { font-size: 0.78rem; color: var(--brand-muted); }
+  &__datos { display: flex; flex-direction: column; align-items: flex-end; gap: 0.15rem; font-size: 0.78rem; color: var(--brand-muted); white-space: nowrap; }
+}
+.chip { padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--tono); background: var(--fondo); }
+.folio { font-weight: 700; color: var(--brand-ink); }
+.pendiente { color: #8a5a00; font-weight: 700; }
+.ver {
+  border: none; cursor: pointer; font-family: inherit;
+  padding: 0.35rem 1rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-decoration: none;
+  color: var(--brand-primary); background: var(--brand-primary-soft);
+  &:hover { background: var(--brand-primary); color: #fff; }
+}
+
+@media (max-width: 760px) {
+  .datos { grid-template-columns: 1fr; }
+  .mov { grid-template-columns: 48px minmax(0, 1fr); }
+  .mov__datos { grid-column: 2; align-items: flex-start; }
+  .ver { grid-column: 2; justify-self: start; }
+}

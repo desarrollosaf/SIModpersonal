@@ -10,9 +10,9 @@ import {
 } from 'class-validator';
 
 export class FiltroMovimientosDto {
-  /** Año del folio, 2 dígitos ("25"). Por default el año actual. */
+  /** Año del movimiento, 2 dígitos ("25"), o "todos". Por default el año actual. */
   @IsOptional()
-  @Matches(/^\d{2}$/, { message: 'anio debe tener 2 dígitos' })
+  @Matches(/^(\d{2}|todos)$/, { message: 'anio debe tener 2 dígitos o ser "todos"' })
   anio?: string;
 
   @IsOptional()

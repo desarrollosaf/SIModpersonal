@@ -156,6 +156,24 @@ export interface ResultadoRenapo {
   datos?: { curp: string; nombres: string; primerApellido: string; segundoApellido: string; sexo: string; fechaNacimiento: string; entidad: string; statusCurp: string; statusCurpDesc: string };
 }
 
+export interface ResultadoRfc {
+  estado: 'valido' | 'invalido' | 'no_disponible';
+  mensaje: string;
+  nombre?: string;
+  coincideCurp?: boolean | null;
+}
+
+export interface Persona {
+  id: number;
+  nombre: string;
+  curp: string;
+  rfc: string;
+  puesto: string;
+  dependencia: string;
+  direccion: string;
+  departamento: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class MovimientosService {
   private readonly url = `${environment.apiUrl}/movimientos`;
@@ -185,6 +203,20 @@ export class MovimientosService {
   /** Consulta la CURP ante RENAPO (Verificamex). Cada consulta nueva consume tokens. */
   verificarRenapo(curp: string): Observable<ResultadoRenapo> {
     return this.http.post<ResultadoRenapo>(this.url.replace(/movimientos$/, 'curp/verificar'), { curp });
+  }
+
+  /** Valida el RFC completo ante el SAT (Verificamex). Cada consulta nueva consume tokens. */
+  verificarRfcSat(rfc: string, curp: string): Observable<ResultadoRfc> {
+    return this.http.post<ResultadoRfc>(this.url.replace(/movimientos$/, 'curp/rfc'), { rfc, curp });
+  }
+
+  /** Personas de saf (s_usuario), activas o no. */
+  personas(q: string, page: number, limit: number): Observable<{ total: number; datos: Persona[] }> {
+    return this.http.get<{ total: number; datos: Persona[] }>(`${this.url}/personas`, { params: aParams({ q: q || undefined, page, limit }) });
+  }
+
+  persona(id: number): Observable<{ persona: Persona; movimientos: Movimiento[] }> {
+    return this.http.get<{ persona: Persona; movimientos: Movimiento[] }>(`${this.url}/personas/${id}`);
   }
 
   siguienteFolio(anio?: string): Observable<{ folio: string }> {

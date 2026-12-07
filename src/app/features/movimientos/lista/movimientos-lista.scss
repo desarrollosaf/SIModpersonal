@@ -73,3 +73,20 @@
   h3 { margin: 0; font-size: 1.05rem; color: var(--brand-ink); }
   p { margin: 0 0 0.85rem; color: var(--brand-muted); font-size: 0.9rem; }
 }
+
+.personas-wrap { overflow-x: auto; border: 1px solid var(--brand-border); border-radius: 14px; margin-bottom: 0.75rem; }
+.personas {
+  width: 100%; border-collapse: collapse; font-size: 0.85rem;
+  th { padding: 0.7rem 0.85rem; text-align: left; font-size: 0.74rem; text-transform: uppercase; color: var(--brand-muted); border-bottom: 1px solid var(--brand-border); white-space: nowrap; }
+  td { padding: 0.65rem 0.85rem; border-bottom: 1px solid #f1eff0; color: var(--brand-ink); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  small { display: block; margin-top: 0.2rem; color: var(--brand-muted); font-size: 0.74rem; }
+  .mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; }
+  .acciones { text-align: right; white-space: nowrap; }
+  .vacio { padding: 2rem; text-align: center; color: var(--brand-muted); }
+}
+.ver {
+  display: inline-block; padding: 0.35rem 1rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; text-decoration: none;
+  color: var(--brand-primary); background: var(--brand-primary-soft);
+  &:hover { background: var(--brand-primary); color: #fff; }
+}

@@ -231,3 +231,9 @@
 .renapo--no_encontrada { background: var(--brand-danger-bg); color: var(--brand-danger); }
 
 .campo input:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.campo input[readonly] { background: #eceeed; cursor: default; }
+
+.validar-datos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin: 0.75rem 0; }
+.validar-datos .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.validar-datos .hint { margin: 0; }

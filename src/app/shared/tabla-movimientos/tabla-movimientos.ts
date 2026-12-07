@@ -1,12 +1,13 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Movimiento } from '../../core/services/movimientos.service';
+import { DetalleMovimiento } from '../detalle-movimiento/detalle-movimiento';
 
 /** Tabla de movimientos compartida por la consulta individual y la consulta por periodo. */
 @Component({
   selector: 'app-tabla-movimientos',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, DetalleMovimiento],
   template: `
     <div class="tabla-wrap">
       <table class="tabla">
@@ -62,10 +63,10 @@ import { Movimiento } from '../../core/services/movimientos.service';
                     <span>Validación</span>
                   </a>
                 } @else if (m.transmitido) {
-                  <a [routerLink]="['/movimientos', m.folio]" class="accion accion--ver" title="Consultar el movimiento (ya transmitido, no se puede modificar)">
+                  <button type="button" class="accion accion--ver" title="Consultar los datos del movimiento" (click)="detalle.set(m.folio)">
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12c1.7-3 5-7 9-7s7.3 4 9 7c-1.7 3-5 7-9 7s-7.3-4-9-7Z" stroke="currentColor" stroke-width="1.7" /><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.7" /></svg>
                     <span>Ver</span>
-                  </a>
+                  </button>
                 } @else {
                   <a [routerLink]="['/movimientos', m.folio]" class="accion" title="Abrir el movimiento para consultarlo o modificarlo">
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3ZM14 7l3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -82,6 +83,9 @@ import { Movimiento } from '../../core/services/movimientos.service';
         </tbody>
       </table>
     </div>
+    @if (detalle()) {
+      <app-detalle-movimiento [folio]="detalle()" (cerrar)="detalle.set('')" />
+    }
   `,
   styles: `
     .tabla-wrap { overflow-x: auto; border: 1px solid var(--brand-border); border-radius: 14px; }
@@ -105,7 +109,7 @@ import { Movimiento } from '../../core/services/movimientos.service';
     .th-acc { width: 1%; }
     .acciones { white-space: nowrap; text-align: right; }
     .accion {
-      display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+      cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
       color: var(--brand-primary); text-decoration: none !important; border: 1.5px solid var(--brand-primary-soft); background: var(--brand-primary-soft);
       transition: background 0.15s, color 0.15s, border-color 0.15s;
       svg { width: 15px; height: 15px; }
@@ -120,4 +124,6 @@ export class TablaMovimientos {
   /** Muestra la columna con el estado de la documentación / envío. */
   readonly mostrarEstado = input(true);
   readonly abrir = output<string>();
+  /** Folio que se está consultando en el modal ('' = cerrado). */
+  protected readonly detalle = signal('');
 }

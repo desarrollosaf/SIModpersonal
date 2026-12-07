@@ -13,6 +13,10 @@ export const MOVIMIENTOS_ROUTES: Routes = [
       import('./formulario/movimiento-formulario').then((m) => m.MovimientoFormulario),
   },
   {
+    path: 'persona/:id',
+    loadComponent: () => import('./persona/movimientos-persona').then((m) => m.MovimientosPersona),
+  },
+  {
     path: ':folio',
     loadComponent: () =>
       import('./formulario/movimiento-formulario').then((m) => m.MovimientoFormulario),

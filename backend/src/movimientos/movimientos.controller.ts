@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseIntPipe,
   Post,
   Put,
   Query,
@@ -34,6 +35,18 @@ export class MovimientosController {
   }
 
   /** Datos del puesto actual de una persona (para pre-llenar una promoción). */
+  @Get('personas')
+  @Roles('administrador', 'capturista', 'consulta')
+  personas(@Query('q') q?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.movimientos.listarPersonas(q, Number(page), Number(limit));
+  }
+
+  @Get('personas/:id')
+  @Roles('administrador', 'capturista', 'consulta')
+  persona(@Param('id', ParseIntPipe) id: number) {
+    return this.movimientos.movimientosDePersona(id);
+  }
+
   @Get('datos-puesto')
   @Roles('administrador', 'capturista')
   datosPuesto(@Query('curp') curp = '') {

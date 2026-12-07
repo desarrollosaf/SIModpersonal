@@ -11,7 +11,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import {
   OpcionCatalogo, CatalogosFijos, CatalogosService, CatPercepcion, EmpleadoBusqueda, Puesto, TipoMovimiento,
 } from '../../../core/services/catalogos.service';
-import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion, ResultadoRenapo } from '../../../core/services/movimientos.service';
+import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion, ResultadoRenapo, ResultadoRfc } from '../../../core/services/movimientos.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { BajasService, PersonalBaja } from '../../../core/services/bajas.service';
 import { PanelBajas } from '../../bajas/panel-bajas';
@@ -408,7 +408,8 @@ export class MovimientoFormulario {
   /** Actualiza una parte del nombre y lanza la búsqueda en nómina con lo que se escribe. */
   escribirNombre(campo: 'nombres' | 'primerApellido' | 'segundoApellido', texto: string): void {
     this[campo].set(texto);
-    this.busqueda$.next(texto);
+    // Con persona de la plantilla solo se corrige su nombre: no se busca a nadie más.
+    if (!this.eligeDePlantilla()) this.busqueda$.next(texto);
   }
 
   /** El RFC base son 10 caracteres; si llega completo (13) se separa la homoclave. */
@@ -463,9 +464,9 @@ export class MovimientoFormulario {
     return this.esAlta() && curp.length > 0 ? errorDeCurp(curp) : null;
   });
 
-  /** Sexo, fecha y entidad de nacimiento de la alta, tomados de la CURP. */
+  /** Sexo, fecha y entidad de nacimiento de la alta, tomados de la CURP; en una nueva se muestran al validar. */
   protected readonly nacimiento = computed(() => {
-    const d = datosDeCurp(this.curp());
+    const d = this.modoEdicion() || this.renapo() ? datosDeCurp(this.curp()) : null;
     if (!d) return { sexo: '', fecha: '', entidad: '' };
     const sexo = { H: 'HOMBRE', M: 'MUJER', X: 'NO BINARIO' }[d.sexo] ?? d.sexo;
     return { sexo, fecha: d.fechaNacimiento.split('-').reverse().join('/'), entidad: d.entidadNacimiento };
@@ -489,17 +490,31 @@ export class MovimientoFormulario {
     return estado !== 'encontrada' && estado !== 'no_disponible';
   });
 
+  /** El nombre que viene de RENAPO es el oficial: no se puede escribir encima. */
+  protected readonly nombreDeRenapo = computed(() => this.esAlta() && this.renapo()?.estado === 'encontrada');
+
   /** Si cambia la CURP después de consultarla, el nombre traído de RENAPO ya no corresponde. */
   cambiarCurp(valor: string): void {
     this.curp.set(valor);
     const consulta = this.consultaRenapo();
-    if (!consulta || consulta.curp === valor.trim().toUpperCase()) return;
-    if (consulta.r.estado === 'encontrada' && !this.modoEdicion()) {
-      this.nombres.set('');
-      this.primerApellido.set('');
-      this.segundoApellido.set('');
+    if (consulta && consulta.curp !== valor.trim().toUpperCase()) {
+      if (consulta.r.estado === 'encontrada' && !this.modoEdicion()) {
+        this.nombres.set('');
+        this.primerApellido.set('');
+        this.segundoApellido.set('');
+      }
+      this.consultaRenapo.set(null);
     }
-    this.consultaRenapo.set(null);
+  }
+
+  /** El botón se habilita con la CURP bien formada y el RFC completo (10 + homoclave). */
+  protected readonly puedeValidar = computed(() => this.curp().trim().length === 18 && !this.errorCurp() && this.rfcCompleto().length === 13);
+
+  /** Un solo botón: consulta la CURP en RENAPO (llena los datos) y el RFC en el SAT. */
+  validarDatos(): void {
+    if (!this.puedeValidar()) return;
+    this.verificarEnRenapo();
+    this.verificarEnSat();
   }
 
   verificarEnRenapo(): void {
@@ -528,6 +543,31 @@ export class MovimientoFormulario {
     this.nombres.set(d.nombres);
     this.primerApellido.set(d.primerApellido);
     this.segundoApellido.set(d.segundoApellido);
+  }
+
+  /** Respuesta del SAT y el RFC completo al que corresponde: si se edita, deja de mostrarse. */
+  private readonly consultaSat = signal<{ rfc: string; r: ResultadoRfc } | null>(null);
+  protected readonly consultandoSat = signal(false);
+  protected readonly rfcCompleto = computed(() => `${this.rfc().trim()}${this.homoclave().trim()}`.toUpperCase());
+  protected readonly sat = computed(() => {
+    const c = this.consultaSat();
+    return c && c.rfc === this.rfcCompleto() ? c.r : null;
+  });
+
+  verificarEnSat(): void {
+    const rfc = this.rfcCompleto();
+    if (rfc.length !== 13 || this.consultandoSat()) return;
+    this.consultandoSat.set(true);
+    this.movimientos.verificarRfcSat(rfc, this.curp().trim().toUpperCase()).subscribe({
+      next: (r) => {
+        this.consultaSat.set({ rfc, r });
+        this.consultandoSat.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.consultandoSat.set(false);
+        this.toast.error(err.error?.message ?? 'No se pudo consultar el SAT.');
+      },
+    });
   }
 
   /** Avisos del RFC y la CURP de una alta (no coinciden o ya existen en saf). */

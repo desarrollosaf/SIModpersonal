@@ -1,0 +1,79 @@
+<section class="page">
+  <div class="titulo-fila">
+    <app-regresar destino="/movimientos" />
+    <h1>Movimientos de la persona</h1>
+  </div>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  } @else if (persona(); as p) {
+    <div class="card perfil">
+      <div class="perfil__cabeza">
+        <span class="avatar" aria-hidden="true">{{ iniciales() }}</span>
+        <div>
+          <h2>{{ p.nombre }}</h2>
+          <p>{{ p.puesto || 'Sin puesto registrado' }}@if (p.id < 0) { · Histórico }</p>
+        </div>
+      </div>
+      <dl class="datos">
+        <div><dt>CURP</dt><dd class="mono">{{ p.curp || '—' }}</dd></div>
+        <div><dt>RFC</dt><dd class="mono">{{ p.rfc || '—' }}</dd></div>
+        <div></div>
+        <div><dt>Dependencia</dt><dd>{{ p.dependencia || '—' }}</dd></div>
+        <div><dt>Dirección</dt><dd>{{ p.direccion || '—' }}</dd></div>
+        <div><dt>Departamento</dt><dd>{{ p.departamento || '—' }}</dd></div>
+      </dl>
+    </div>
+
+    <div class="card">
+      <div class="historial__cabeza">
+        <h2>Historial de movimientos</h2>
+        @if (movimientos().length) {
+          <div class="filtros" role="group" aria-label="Filtrar por tipo">
+            <button type="button" class="filtro" [class.filtro--activo]="!filtro()" (click)="filtro.set('')">
+              Todos <b>{{ movimientos().length }}</b>
+            </button>
+            @for (t of resumen(); track t.clave) {
+              <button type="button" class="filtro" [class.filtro--activo]="filtro() === t.clave" (click)="filtro.set(t.clave)">
+                {{ t.nombre }} <b>{{ t.total }}</b>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      @for (g of porAnio(); track g.anio) {
+        <h3 class="anio">{{ g.anio }}</h3>
+        <ol class="linea">
+          @for (m of g.movimientos; track m.folio) {
+            <li class="mov mov--{{ m.tipoMov }}">
+              <div class="mov__fecha"><b>{{ dia(m.fecMov) }}</b><span>{{ mes(m.fecMov) }}</span></div>
+              <div class="mov__cuerpo">
+                <div class="mov__titulo">
+                  <span class="chip">{{ m.tipoMovNombre }}</span>
+                  <strong>{{ m.subtipoMovNombre }}</strong>
+                </div>
+                @if (m.puesto) { <p class="mov__puesto">{{ m.puesto }}</p> }
+                @if (m.adscripcion) { <p class="mov__ads">{{ m.adscripcion }}</p> }
+              </div>
+              <div class="mov__datos">
+                <span class="folio">Folio {{ m.folio.slice(0, 4) }}-{{ m.folio.slice(4) }}</span>
+                <span>Quincena {{ m.noQna }}</span>
+                @if (m.estatus === 0) { <span class="pendiente">Pendiente por enviar</span> }
+              </div>
+              <button type="button" class="ver" (click)="detalle.set(m.folio)">Ver</button>
+            </li>
+          }
+        </ol>
+      } @empty {
+        <p class="vacio">Esta persona no tiene movimientos registrados.</p>
+      }
+    </div>
+  } @else {
+    <p class="vacio">Cargando…</p>
+  }
+</section>
+
+@if (detalle()) {
+  <app-detalle-movimiento [folio]="detalle()" (cerrar)="detalle.set('')" />
+}

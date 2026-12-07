@@ -7,6 +7,7 @@ import { BitacoraMovimiento } from '../database/models/bitacora-movimiento.model
 import { LoteNomina } from '../database/models/lote-nomina.model';
 import { MovimientoBitacora } from '../database/models/movimiento-bitacora.model';
 import { CatPuesto } from '../database/models/cat-puesto.model';
+import { CatAdscripcion } from '../database/models/cat-adscripcion.model';
 import { CatPercepcion } from '../database/models/cat-percepcion.model';
 import { SubtipoMovimiento } from '../database/models/subtipo-movimiento.model';
 import { TipoMovimiento } from '../database/models/tipo-movimiento.model';
@@ -30,6 +31,7 @@ import { MovimientosService } from './movimientos.service';
       BitacoraMovimiento,
       LoteNomina,
       CatPuesto,
+      CatAdscripcion,
       CatPercepcion,
       SubtipoMovimiento,
       TipoMovimiento,

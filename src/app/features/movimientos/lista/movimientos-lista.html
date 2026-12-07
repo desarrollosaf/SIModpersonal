@@ -5,7 +5,7 @@
         <app-regresar />
         <h1>Consulta individual</h1>
       </div>
-      <p>Movimientos de la quincena en curso. Al buscar por folio, nombre, CURP o RFC se busca en todo el año.</p>
+      <p>Busca a una persona por nombre, CURP o RFC y abre sus movimientos con «Ver».</p>
     </div>
     <div style="display: flex; gap: 0.6rem; flex-wrap: wrap">
       @if (puedeCapturar()) {
@@ -21,23 +21,15 @@
 
   <div class="card">
     <div class="herramientas">
-      <input
-        type="search"
-        class="herramientas__buscar"
-        placeholder="Folio, nombre, CURP o RFC…"
-        aria-label="Buscar"
-        [ngModel]="busqueda()"
-        (ngModelChange)="buscar($event)"
-      />
-      <app-select-busqueda class="filtro-sb" [opciones]="opcTipos" [valor]="tipoMov()" (valorChange)="tipoMov.set($event); cambiarFiltro()" />
-      <app-select-busqueda class="filtro-sb" [opciones]="opcQuincenas" [valor]="quincena()" (valorChange)="quincena.set($event); cambiarFiltro()" />
-      <label class="herramientas__anio">
-        <span>Año</span>
-        <input type="text" maxlength="2" [ngModel]="anio()" (ngModelChange)="anio.set($event)" (change)="cambiarFiltro()" />
-      </label>
+      <input type="search" class="herramientas__buscar" placeholder="Nombre, CURP o RFC…" aria-label="Buscar" [ngModel]="busqueda()" (ngModelChange)="buscar($event)" />
     </div>
 
-    @if (cargando()) {
+    @if (!busqueda().trim()) {
+      <div class="vacio-qna">
+        <h3>Escribe para buscar</h3>
+        <p>Nombre, CURP o RFC de la persona.</p>
+      </div>
+    } @else if (cargando()) {
       <div class="tabla-skeleton">
         <div class="tabla-skeleton__header"></div>
         @for (n of [1, 2, 3, 4, 5]; track n) {
@@ -47,31 +39,35 @@
     } @else if (error()) {
       <p class="hint hint--error">{{ error() }}</p>
     } @else {
-      @if (!busqueda().trim() && quincena() && !total()) {
-        <div class="vacio-qna">
-          <svg class="vacio-qna__icono" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="3.5" y="5" width="17" height="15" rx="2.2" stroke="currentColor" stroke-width="1.6" />
-            <path d="M3.5 10h17M8 3.5v3M16 3.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-          </svg>
-          <h3>Sin movimientos en la quincena {{ quincena() }}</h3>
-          <p>{{ etiquetaQuincena() }}</p>
-          <button type="button" class="btn btn--outline" (click)="verTodas()">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-            <span>Ver todas las quincenas</span>
-          </button>
-        </div>
-      } @else {
-      <app-tabla-movimientos [movimientos]="datos()" [mostrarEstado]="false" />
-      }
-      <app-paginador
-        [total]="total()"
-        [pagina]="pagina()"
-        [tamano]="tamano()"
-        (paginaChange)="irAPagina($event)"
-        (tamanoChange)="cambiarTamano($event)"
-      />
+      <div class="personas-wrap">
+        <table class="personas">
+          <thead>
+            <tr><th>Nombre</th><th>CURP</th><th>RFC</th><th>Puesto</th><th>Adscripción</th><th></th></tr>
+          </thead>
+          <tbody>
+            @for (p of datos(); track p.id) {
+              <tr>
+                <td>
+                  {{ p.nombre }}
+                  @if (p.id < 0) { <small>Histórico</small> }
+                </td>
+                <td class="mono">{{ p.curp }}</td>
+                <td class="mono">{{ p.rfc }}</td>
+                <td>{{ p.puesto }}</td>
+                <td>
+                  {{ p.dependencia }}
+                  @if (p.direccion) { <small>{{ p.direccion }}</small> }
+                  @if (p.departamento) { <small>{{ p.departamento }}</small> }
+                </td>
+                <td class="acciones"><a class="ver" [routerLink]="['/movimientos/persona', p.id]">Ver</a></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="vacio">Ninguna persona coincide con la búsqueda.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-paginador [total]="total()" [pagina]="pagina()" [tamano]="tamano()" (paginaChange)="irAPagina($event)" (tamanoChange)="cambiarTamano($event)" />
     }
   </div>
 </section>

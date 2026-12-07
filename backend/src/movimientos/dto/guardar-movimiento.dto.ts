@@ -67,7 +67,7 @@ export class GuardarMovimientoDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(40)
+  @MaxLength(60)
   nombres: string;
 
   @IsString()

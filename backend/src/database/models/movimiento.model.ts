@@ -37,10 +37,10 @@ export class Movimiento extends Model {
   declare homoclave: string | null;
 
   /** Nombre completo: PATERNO MATERNO NOMBRES (se arma al guardar). */
-  @Column({ type: DataType.STRING(60), allowNull: false })
+  @Column({ type: DataType.STRING(100), allowNull: false })
   declare nombre: string;
 
-  @Column({ type: DataType.STRING(40), allowNull: true })
+  @Column({ type: DataType.STRING(60), allowNull: true })
   declare nombres: string | null;
 
   @Column({ type: DataType.STRING(30), allowNull: true, field: 'primer_apellido' })
@@ -51,6 +51,17 @@ export class Movimiento extends Model {
 
   @Column({ type: DataType.STRING(1), allowNull: true })
   declare sexo: string | null;
+
+  /** SISTEMA = capturado aquí; HISTORICO = cargado del sistema anterior. */
+  @Column({ type: DataType.STRING(10), allowNull: false, defaultValue: 'SISTEMA' })
+  declare origen: string;
+
+  /** Columna generada por la base a partir de fec_mov: solo lectura. */
+  @Column({ type: DataType.SMALLINT, allowNull: true })
+  declare anio: number;
+
+  @Column({ type: DataType.STRING(10), allowNull: true, field: 'puesto_clave_origen' })
+  declare puestoClaveOrigen: string | null;
 
   @Column({ type: DataType.DATEONLY, allowNull: true, field: 'fecha_nacimiento' })
   declare fechaNacimiento: string | null;

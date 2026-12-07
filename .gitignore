@@ -42,3 +42,8 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Archivos de carga con datos personales (historico de movimientos)
+backend/src/excel/
+
+backend/src/cat_ant/

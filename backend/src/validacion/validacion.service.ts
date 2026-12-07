@@ -49,7 +49,7 @@ export class ValidacionService {
 
   /** Estado del registro en saf: aplica a las altas y transferencias ya enviadas a nómina. */
   private safDe(m: Movimiento): FilaValidacion['saf'] {
-    if ((m.tipoMov !== 'A' && m.tipoMov !== 'T') || m.estatus !== 1) return null;
+    if (m.origen !== 'SISTEMA' || (m.tipoMov !== 'A' && m.tipoMov !== 'T') || m.estatus !== 1) return null;
     return m.safSincronizadoAt ? 'registrada' : m.safError ? 'error' : 'pendiente';
   }
 

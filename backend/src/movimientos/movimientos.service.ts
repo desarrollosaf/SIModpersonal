@@ -1,4 +1,5 @@
 import { datosDeCurp, errorDeCurp } from '../common/curp.util';
+import { partesNombre } from '../common/nombre.util';
 import {
   BadRequestException,
   ConflictException,
@@ -30,6 +31,7 @@ import { TDependencia } from '../database/models/t-dependencia.model';
 import { TDireccion } from '../database/models/t-direccion.model';
 import { TDepartamento } from '../database/models/t-departamento.model';
 import { CatPuesto } from '../database/models/cat-puesto.model';
+import { CatAdscripcion } from '../database/models/cat-adscripcion.model';
 import { CatPercepcion } from '../database/models/cat-percepcion.model';
 import { SubtipoMovimiento } from '../database/models/subtipo-movimiento.model';
 import { TipoMovimiento } from '../database/models/tipo-movimiento.model';
@@ -67,6 +69,7 @@ export class MovimientosService {
     @InjectModel(MovimientoHistorico) private readonly historico: typeof MovimientoHistorico,
     @InjectModel(BitacoraMovimiento) private readonly bitacoraGeneral: typeof BitacoraMovimiento,
     @InjectModel(SUsuario, 'external') private readonly plantilla: typeof SUsuario,
+    @InjectModel(CatAdscripcion) private readonly adscripcionesAnt: typeof CatAdscripcion,
     @InjectModel(TDependencia, 'external')
     private readonly dependencias: typeof TDependencia,
     @InjectModel(TDireccion, 'external')
@@ -103,9 +106,7 @@ export class MovimientosService {
 
   private construirWhere(f: FiltroMovimientosDto): WhereOptions {
     const aa = f.anio ?? fechaHoyMexico().slice(2, 4);
-    const condiciones: WhereOptions[] = [
-      sqlWhere(fn('substr', col('folio'), 5, 2), aa),
-    ];
+    const condiciones: WhereOptions[] = aa === 'todos' ? [] : [{ anio: 2000 + Number(aa) }];
     if (f.qnaInicial) condiciones.push({ noQna: { [Op.gte]: f.qnaInicial } });
     if (f.qnaFinal) condiciones.push({ noQna: { [Op.lte]: f.qnaFinal } });
     if (f.tipoMov) condiciones.push({ tipoMov: f.tipoMov });
@@ -280,13 +281,104 @@ export class MovimientosService {
     };
   }
 
+  // ------------------------------------------------- consulta de personas (saf.s_usuario)
+
+  /**
+   * Personas de saf, activas o no: s_usuario y la tabla alterna s_usuario_historicos.
+   * Cada palabra buscada debe aparecer en el nombre, la CURP o el RFC.
+   */
+  async listarPersonas(q?: string, pagina = 1, limite = 25) {
+    const porPagina = Math.min(Math.max(limite || 25, 1), 200);
+    const actual = Math.max(pagina || 1, 1);
+    const palabras = (q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 8);
+    const filtro = palabras
+      .map((_, i) => ` AND concat_ws(' ', A_Paterno, A_Materno, Nombre, curp, N_Usuario) LIKE :p${i}`)
+      .join('');
+    const columnas = 'N_Usuario, id_Dependencia, id_Direccion, id_Departamento, Nombre, A_Paterno, A_Materno, curp, Puesto';
+    // Las dos tablas numeran por separado: las personas de la alterna llevan el id en negativo.
+    // s_usuario marca los registros borrados con deleted_at. Quien ya está en s_usuario no se repite.
+    const union = `
+      SELECT id_Usuario, ${columnas} FROM s_usuario WHERE deleted_at IS NULL${filtro}
+      UNION ALL
+      SELECT -CAST(id_Usuario AS SIGNED), ${columnas} FROM s_usuario_historicos h
+      WHERE h.deleted_at IS NULL${filtro}
+        AND NOT EXISTS (SELECT 1 FROM s_usuario u WHERE u.N_Usuario = h.N_Usuario AND u.deleted_at IS NULL)`;
+    const replacements = {
+      ...Object.fromEntries(palabras.map((p, i) => [`p${i}`, `%${p}%`])),
+      limite: porPagina,
+      desde: (actual - 1) * porPagina,
+    };
+    const saf = this.plantilla.sequelize!;
+    const [filas, [{ total }]] = await Promise.all([
+      saf.query(
+        `SELECT * FROM (${union}) personas
+         ORDER BY concat_ws(' ', nullif(A_Paterno, ''), nullif(A_Materno, ''), Nombre), id_Usuario
+         LIMIT :limite OFFSET :desde`,
+        { replacements, type: QueryTypes.SELECT },
+      ),
+      saf.query<{ total: number }>(`SELECT COUNT(*) AS total FROM (${union}) personas`, { replacements, type: QueryTypes.SELECT }),
+    ]);
+    return { total: Number(total), datos: await this.describirPersonas(filas as unknown as SUsuario[]) };
+  }
+
+  /** Persona de la tabla alterna, con su id en negativo como en la lista. */
+  private async personaHistorica(id: number): Promise<SUsuario | null> {
+    const [fila] = await this.plantilla.sequelize!.query('SELECT * FROM s_usuario_historicos WHERE id_Usuario = :id', {
+      replacements: { id: -id },
+      type: QueryTypes.SELECT,
+    });
+    return fila ? ({ ...fila, id_Usuario: id } as unknown as SUsuario) : null;
+  }
+
+  /** Una persona de saf y sus movimientos (por CURP o RFC), del más reciente al más antiguo. */
+  async movimientosDePersona(id: number) {
+    const u = id < 0 ? await this.personaHistorica(id) : await this.plantilla.findByPk(id);
+    if (!u) throw new NotFoundException('Persona inexistente');
+    const c10 = (u.curp ?? '').trim().slice(0, 10);
+    const rfc = (u.N_Usuario ?? '').trim().slice(0, 10);
+    const condiciones: WhereOptions[] = [];
+    if (c10.length === 10) condiciones.push({ curp: { [Op.like]: `${c10}%` } });
+    if (rfc.length === 10) condiciones.push({ rfc });
+    const filas = condiciones.length
+      ? await this.movimientos.findAll({ where: { [Op.or]: condiciones }, order: [['fecMov', 'DESC'], ['id', 'DESC']] })
+      : [];
+    const [persona] = await this.describirPersonas([u]);
+    return { persona, movimientos: await this.enriquecer(filas) };
+  }
+
+  private async describirPersonas(filas: SUsuario[]) {
+    const ids = (campo: 'id_Dependencia' | 'id_Direccion' | 'id_Departamento') =>
+      [...new Set(filas.map((f) => f[campo]).filter((v): v is number => v != null))];
+    const [deps, dirs, deptos] = await Promise.all([
+      this.dependencias.findAll({ where: { id_Dependencia: { [Op.in]: ids('id_Dependencia') } } }),
+      this.direcciones.findAll({ where: { id_Direccion: { [Op.in]: ids('id_Direccion') } } }),
+      this.departamentos.findAll({ where: { id_Departamento: { [Op.in]: ids('id_Departamento') } } }),
+    ]);
+    const dep = new Map(deps.map((d) => [d.id_Dependencia, d.Nombre]));
+    const dir = new Map(dirs.map((d) => [d.id_Direccion, d.nombre_completo || d.Nombre]));
+    const depto = new Map(deptos.map((d) => [d.id_Departamento, d.nombre_completo || d.Nombre]));
+    return filas.map((u) => {
+      const n = partesNombre(u);
+      return {
+        id: u.id_Usuario,
+        nombre: [n.primerApellido, n.segundoApellido, n.nombres].filter(Boolean).join(' '),
+        curp: u.curp ?? '',
+        rfc: u.N_Usuario ?? '',
+        puesto: u.Puesto ?? '',
+        dependencia: dep.get(u.id_Dependencia as number) ?? '',
+        direccion: dir.get(u.id_Direccion as number) ?? '',
+        departamento: depto.get(u.id_Departamento as number) ?? '',
+      };
+    });
+  }
+
   /** Agrega descripciones de adscripción, puesto, tipo y subtipo para mostrar en pantalla. */
   private async enriquecer(rows: Movimiento[]) {
     const ids = (campo: 'dependenciaId' | 'direccionId' | 'departamentoId') => {
       const ant = ({ dependenciaId: 'dependenciaAntId', direccionId: 'direccionAntId', departamentoId: 'departamentoAntId' } as const)[campo];
       return [...new Set(rows.flatMap((r) => [r[campo], r[ant]]).filter((v): v is number => v != null))];
     };
-    const [deps, dirs, deptos, pues, tipos, subs] = await Promise.all([
+    const [deps, dirs, deptos, pues, tipos, subs, adsAnteriores] = await Promise.all([
       this.dependencias.findAll({ where: { id_Dependencia: { [Op.in]: ids('dependenciaId') } } }),
       this.direcciones.findAll({ where: { id_Direccion: { [Op.in]: ids('direccionId') } } }),
       this.departamentos.findAll({ where: { id_Departamento: { [Op.in]: ids('departamentoId') } } }),
@@ -295,6 +387,7 @@ export class MovimientosService {
       }),
       this.tipos.findAll(),
       this.subtipos.findAll(),
+      this.adscripcionesAnt.findAll(),
     ]);
     const depPor = new Map(deps.map((d) => [d.id_Dependencia, d.Nombre]));
     const dirPor = new Map(dirs.map((d) => [d.id_Direccion, d.nombre_completo || d.Nombre]));
@@ -304,14 +397,26 @@ export class MovimientosService {
     const pPor = new Map(pues.map((p) => [p.id, p]));
     const tPor = new Map(tipos.map((t) => [t.clave, t.nombre]));
     const sPor = new Map(subs.map((s) => [`${s.tipo}${s.clave}`, s.nombre]));
+    // Claves del catálogo anterior de adscripciones: solo para lo que no tiene equivalente en saf.
+    const adsPor = new Map(adsAnteriores.map((a) => [a.id, `${a.id} - ${a.descripcion}`]));
     return rows.map((r) => {
       const plano = r.get({ plain: true }) as Movimiento;
       const dependencia = r.dependenciaId != null ? (depPor.get(r.dependenciaId) ?? null) : null;
       const direccion = r.direccionId != null ? (dirPor.get(r.direccionId) ?? null) : null;
-      const departamento = r.departamentoId != null ? (deptoPor.get(r.departamentoId) ?? null) : null;
+      const departamento =
+        r.departamentoId != null
+          ? (deptoPor.get(r.departamentoId) ?? null)
+          : r.dependenciaId == null && r.direccionId == null
+            ? (adsPor.get(Number(r.adsAct)) ?? null)
+            : null;
       const dependenciaAnt = r.dependenciaAntId != null ? (depPor.get(r.dependenciaAntId) ?? null) : null;
       const direccionAnt = r.direccionAntId != null ? (dirPor.get(r.direccionAntId) ?? null) : null;
-      const departamentoAnt = r.departamentoAntId != null ? (deptoPor.get(r.departamentoAntId) ?? null) : null;
+      const departamentoAnt =
+        r.departamentoAntId != null
+          ? (deptoPor.get(r.departamentoAntId) ?? null)
+          : r.dependenciaAntId == null && r.direccionAntId == null
+            ? (adsPor.get(Number(r.adsAnt)) ?? null)
+            : null;
       return {
         ...plano,
         tipMov: `${r.tipoMov}${r.subtipoMov}`,
@@ -326,8 +431,8 @@ export class MovimientosService {
         departamentoAnt,
         adscripcion: [dependencia, direccion, departamento].filter(Boolean).join(' / ') || null,
         // La relación es por id; el código del puesto se entrega para la pantalla.
-        puestoClave: r.puestoId != null ? (pPor.get(r.puestoId)?.clave ?? null) : null,
-        puesto: pPor.get(r.puestoId ?? 0)?.descripcion ?? r.puestoNombre ?? null,
+        puestoClave: r.puestoId != null ? (pPor.get(r.puestoId)?.clave ?? null) : r.puestoClaveOrigen,
+        puesto: pPor.get(r.puestoId ?? 0)?.descripcion ?? r.puestoNombre ?? r.puestoClaveOrigen ?? null,
         nivel: pPor.get(r.puestoId ?? 0)?.nivel ?? null,
         transmitido: r.estatus === 1,
       };
@@ -423,11 +528,11 @@ export class MovimientosService {
 
   // ------------------------------------------- validación y envío (los orquesta ValidacionService)
 
-  /** Movimientos de una quincena. El año sale de los dos últimos dígitos del folio. */
+  /** Movimientos de una quincena (el año es el de la fecha del movimiento). */
   filasDeQuincena(anio: number, noQna: number) {
     return this.movimientos.findAll({
       where: {
-        [Op.and]: [sqlWhere(fn('substr', col('folio'), 5, 2), String(anio).slice(2)), { noQna }],
+        anio, noQna,
       },
       order: [['folio', 'ASC']],
     });
@@ -436,7 +541,7 @@ export class MovimientosService {
   /** Altas y transferencias ya enviadas a nómina que todavía no se aplican en saf (nunca se intentó o falló), con la descripción del puesto. */
   async altasPorRegistrarEnSaf() {
     const filas = await this.movimientos.findAll({
-      where: { tipoMov: { [Op.in]: ['A', 'T'] }, estatus: 1, safSincronizadoAt: null },
+      where: { origen: 'SISTEMA', tipoMov: { [Op.in]: ['A', 'T'] }, estatus: 1, safSincronizadoAt: null },
       order: [['id', 'ASC']],
     });
     const puestos = await this.puestos.findAll({
@@ -628,7 +733,7 @@ export class MovimientosService {
 
     // Transferencia: el subtipo es siempre TRA.
     const subtipo = dto.tipoMov === 'T' ? 'TRA' : dto.subtipoMov.toUpperCase();
-    const subtipoFila = await this.subtipos.findOne({ where: { tipo: dto.tipoMov, clave: subtipo } });
+    const subtipoFila = await this.subtipos.findOne({ where: { tipo: dto.tipoMov, clave: subtipo, activo: true } });
     if (!subtipoFila) {
       throw new BadRequestException(
         'El subtipo no corresponde al tipo de movimiento',
@@ -702,11 +807,18 @@ export class MovimientosService {
       );
     }
 
-    const percepciones = await this.validarPercepciones(
-      dto,
-      puesto?.nivel ?? 0,
-      esAlta,
-    );
+    // Transferencia, licencia y baja no capturan puesto, sueldo, horario ni banco: se conservan los que la
+    // persona ya tiene (nómina o su último movimiento), para que el historial y nómina los reciban completos.
+    const copiaDatos = ['T', 'L', 'B'].includes(dto.tipoMov);
+    const actuales = copiaDatos ? await this.datosPuesto(curp) : null;
+    const puestoActual = actuales?.puestoClave
+      ? await this.puestos.findOne({ where: { clave: actuales.puestoClave } })
+      : null;
+    const puestoFinal = puestoActual ?? puesto;
+
+    const percepciones = actuales
+      ? actuales.percepciones.slice(0, MAX_PERCEPCIONES).map((p) => ({ cve: p.cve, importe: redondear(p.importe) }))
+      : await this.validarPercepciones(dto, puesto?.nivel ?? 0, esAlta);
 
     // Nombre del puesto según la plantilla: queda en el historial aunque el movimiento no capture puesto.
     const personaPlantilla = PLANTILLA_ACTIVA.includes(dto.tipoMov)
@@ -772,9 +884,9 @@ export class MovimientosService {
     const nombreCompleto = [primerApellido, segundoApellido, nombres]
       .filter(Boolean)
       .join(' ');
-    if (nombreCompleto.length > 60) {
+    if (nombreCompleto.length > 100) {
       throw new BadRequestException(
-        'El nombre completo (apellidos y nombres) no puede pasar de 60 caracteres',
+        'El nombre completo (apellidos y nombres) no puede pasar de 100 caracteres',
       );
     }
 
@@ -803,23 +915,24 @@ export class MovimientosService {
         direccionId: dto.direccionId ?? null,
         departamentoId: dto.departamentoId ?? null,
         ...adscripcionAnterior,
-        puestoId: puesto?.id ?? null,
-        puestoNombre: puesto ? null : (personaPlantilla?.Puesto ?? '').slice(0, 150) || null,
+        puestoId: puestoFinal?.id ?? null,
+        puestoNombre: puestoFinal ? null : (personaPlantilla?.Puesto ?? '').slice(0, 150) || null,
         subtipoMovimientoId: subtipoFila.id,
-        rango: dto.rango || null,
+        rango: actuales?.rango || dto.rango || null,
         percepA: anteriores,
-        tipCon: dto.tipCon ?? null,
-        tipoNomina: dto.tipoNomina,
+        tipCon: actuales?.tipCon || dto.tipCon || null,
+        tipoNomina: actuales?.tipoNomina || dto.tipoNomina,
         fAlta: dto.fAlta ?? (esAlta ? null : (empleado?.fAlta ?? null)),
         fTerm: dto.fTerm ?? null,
         // La columna reemp (60) conserva el nombre de la persona sustituida para las salidas que ya la usan.
         reemp: sustituido.sustituidoNombre?.slice(0, 60) ?? (dto.reemp?.trim().toUpperCase() || null),
         ...sustituido,
-        horario: dto.horario ?? null,
-        hMat: dto.hMat ?? null,
-        hVes: dto.hVes ?? null,
-        tarj: dto.tarj ?? null,
-        ctaBan: dto.ctaBan ?? (esAlta ? null : (empleado?.ctaBan ?? null)),
+        horario: actuales?.horario ?? dto.horario ?? null,
+        hMat: actuales?.hMat ?? dto.hMat ?? null,
+        hVes: actuales?.hVes ?? dto.hVes ?? null,
+        // El histórico trae algunos valores de tarjeta que no son 0/1: no se arrastran.
+        tarj: actuales ? ([0, 1].includes(actuales.tarj as number) ? actuales.tarj : null) : (dto.tarj ?? null),
+        ctaBan: actuales?.ctaBan ?? dto.ctaBan ?? (esAlta ? null : (empleado?.ctaBan ?? null)),
         obs: dto.obs?.trim() || null,
         documOk: dto.documOk ?? 'N',
       },
