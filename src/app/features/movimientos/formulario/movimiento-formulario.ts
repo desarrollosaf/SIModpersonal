@@ -11,7 +11,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import {
   OpcionCatalogo, CatalogosFijos, CatalogosService, CatPercepcion, EmpleadoBusqueda, Puesto, TipoMovimiento,
 } from '../../../core/services/catalogos.service';
-import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion, ResultadoRenapo, ResultadoRfc } from '../../../core/services/movimientos.service';
+import { GuardarMovimiento, Movimiento, MovimientosService, Percepcion, ResultadoRenapo, ResultadoRfc, Persona } from '../../../core/services/movimientos.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { BajasService, PersonalBaja } from '../../../core/services/bajas.service';
 import { PanelBajas } from '../../bajas/panel-bajas';
@@ -177,6 +177,10 @@ export class MovimientoFormulario {
     () => ({ P: 'promover', T: 'transferir', L: 'poner con licencia' } as Record<string, string>)[this.tipoMov()] ?? '',
   );
   protected readonly personaElegida = signal<PersonalBaja | null>(null);
+  /** Persona activa desde cuya consulta se abrió el movimiento nuevo. */
+  protected readonly personaInicial = signal<PersonalBaja | null>(null);
+  /** Persona inactiva o histórica desde cuya consulta se abrió el movimiento nuevo. */
+  private readonly personaInactiva = signal<Persona | null>(null);
 
   // --- Baja de personal: se captura sobre la plantilla (saf.s_usuario) y se guarda en el concentrado temporal.
   /** Un movimiento nuevo de tipo BAJA no usa el formulario de empleado: elige personal y va al concentrado. */
@@ -264,7 +268,66 @@ export class MovimientoFormulario {
       next: (r) => this.folio.set(r.folio),
       error: () => undefined,
     });
+    const reingreso = Number(this.route.snapshot.queryParamMap.get('reingreso'));
+    if (reingreso) this.prepararReingreso(reingreso);
+    const activa = Number(this.route.snapshot.queryParamMap.get('persona'));
+    if (activa) this.prepararPersonaActiva(activa);
     this.cargandoInicial.set(false);
+  }
+
+  /** Desde la consulta de una persona activa: queda marcada al elegir promoción, transferencia, licencia o baja. */
+  private prepararPersonaActiva(id: number): void {
+    this.movimientos.persona(id).subscribe({
+      next: ({ persona }) => {
+        this.bajas.personal(persona.rfc || persona.curp).subscribe({
+          next: (lista) => {
+            const p = lista.find((x) => x.id === id) ?? null;
+            this.personaInicial.set(p);
+            if (p) this.toast.success(`Elige el tipo de movimiento para ${p.nombre}.`);
+            else this.toast.error('La persona no está disponible para un movimiento (revisa si ya tiene una baja registrada).');
+          },
+          error: () => this.toast.error('No se pudieron cargar los datos de la persona.'),
+        });
+      },
+      error: () => this.toast.error('No se pudieron cargar los datos de la persona.'),
+    });
+  }
+
+  /** Desde la consulta de una persona inactiva o histórica: se elige el tipo y, si es alta, se llenan sus datos. */
+  private prepararReingreso(id: number): void {
+    this.movimientos.persona(id).subscribe({
+      next: ({ persona }) => {
+        this.personaInactiva.set(persona);
+        if (this.tipoMov()) this.cambiarTipo(this.tipoMov());
+        else this.toast.success(`Elige el tipo de movimiento para ${persona.nombre}.`);
+      },
+      error: () => this.toast.error('No se pudieron cargar los datos de la persona.'),
+    });
+  }
+
+  /** Alta de la persona inactiva: reingreso con sus datos de identidad. En otro tipo no se pueden usar. */
+  private aplicarPersonaInactiva(tipo: string, anterior: string): void {
+    const persona = this.personaInactiva();
+    if (!persona) return;
+    if (tipo === 'A') {
+      this.subtipoMov.set('REI');
+      this.cambiarCurp(persona.curp.trim().toUpperCase());
+      this.asignarRfc(persona.rfc);
+      this.nombres.set(persona.nombres);
+      this.primerApellido.set(persona.primerApellido);
+      this.segundoApellido.set(persona.segundoApellido);
+      this.verificarIdentidad();
+      return;
+    }
+    if (anterior === 'A') {
+      this.cambiarCurp('');
+      this.asignarRfc(null);
+      this.nombres.set('');
+      this.primerApellido.set('');
+      this.segundoApellido.set('');
+      this.avisosIdentidad.set([]);
+    }
+    if (tipo) this.toast.error(`${persona.nombre} está inactiva: solo se le puede capturar un Alta.`);
   }
 
   private aplicar(m: Movimiento): void {
@@ -309,11 +372,17 @@ export class MovimientoFormulario {
   // --------------------------------------------------------------- cambios
 
   cambiarTipo(tipo: string): void {
+    const inicial = this.personaInicial();
+    const anterior = this.personaElegida();
+    const tipoAnterior = this.tipoMov();
     this.tipoMov.set(tipo);
     if (this.personaElegida()) this.elegirPersonal(null);
+    // La persona que venía de la consulta se conserva al cambiar de tipo, salvo que se haya elegido otra.
+    if (inicial && ['P', 'T', 'L'].includes(tipo) && (!anterior || anterior.id === inicial.id)) this.elegirPersonal(inicial);
     const subs = this.tipos().find((t) => t.clave === tipo)?.subtipos ?? [];
     // Transferencia tiene un solo subtipo (el select va bloqueado); en los demás el usuario elige.
     this.subtipoMov.set(tipo === 'T' ? (subs[0]?.clave ?? '') : '');
+    this.aplicarPersonaInactiva(tipo, tipoAnterior);
   }
 
   /** Al elegir a la persona de la plantilla se llenan sus datos y su adscripción actual. */

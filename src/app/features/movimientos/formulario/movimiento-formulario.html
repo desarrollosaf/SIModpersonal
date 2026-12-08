@@ -61,7 +61,7 @@
         <h2><span class="card__numero">2</span>Empleado</h2>
         @if (eligeDePlantilla()) {
           <p class="hint">Selecciona a la persona a {{ accionPlantilla() }} (personal activo de la plantilla). Sus datos y su adscripción se llenan solos.</p>
-          <app-seleccion-personal [unico]="true" [adscripcion]="false" (elegido)="elegirPersonal($event)" />
+          <app-seleccion-personal [unico]="true" [adscripcion]="false" [inicial]="personaInicial()" (elegido)="elegirPersonal($event)" />
         }
         @if (!eligeDePlantilla()) {
         <div class="grid grid--3">
@@ -446,7 +446,7 @@
       <div class="card">
         <h2><span class="card__numero">2</span>Personal a dar de baja</h2>
         <p class="hint">Selecciona al personal de la plantilla. La baja se guarda en el concentrado temporal de la quincena para validarla y transferirla a nómina. El motivo es el subtipo elegido arriba.</p>
-        <app-seleccion-personal (seleccionChange)="seleccionBaja.set($event)" />
+        <app-seleccion-personal [inicial]="personaInicial()" (seleccionChange)="seleccionBaja.set($event)" />
         <div class="campo">
           <label>Observaciones</label>
           <textarea maxlength="250" [ngModel]="obsBaja()" (ngModelChange)="obsBaja.set($event)"></textarea>

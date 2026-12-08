@@ -1,4 +1,4 @@
-import { Component, OnDestroy, computed, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, of } from 'rxjs';
 import { catchError, debounceTime, distinctUntilChanged, switchMap, tap } from 'rxjs/operators';
@@ -45,7 +45,9 @@ import { ToastService } from '../../core/services/toast.service';
     }
   `,
 })
-export class SeleccionPersonal implements OnDestroy {
+export class SeleccionPersonal implements OnInit, OnDestroy {
+  /** Persona que ya viene marcada (al llegar desde su consulta). */
+  readonly inicial = input<PersonalBaja | null>(null);
   /** Ids de s_usuario seleccionados. */
   readonly seleccionChange = output<number[]>();
   /** Con `unico` solo se puede elegir a una persona (promoción): se elige con un clic y se emite aquí. */
@@ -94,6 +96,12 @@ export class SeleccionPersonal implements OnDestroy {
         this.yaBuscado.set(this.busqueda().trim().length >= 2);
         this.buscando.set(false);
       });
+  }
+
+  ngOnInit(): void {
+    const p = this.inicial();
+    // Se avisa al formulario después de pintar, para no cambiar sus datos a media actualización.
+    if (p) queueMicrotask(() => this.alternar(p, true));
   }
 
   ngOnDestroy(): void {

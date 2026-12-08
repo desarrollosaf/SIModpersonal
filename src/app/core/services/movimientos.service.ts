@@ -165,6 +165,10 @@ export interface ResultadoRfc {
 
 export interface Persona {
   id: number;
+  activo: boolean;
+  nombres: string;
+  primerApellido: string;
+  segundoApellido: string;
   nombre: string;
   curp: string;
   rfc: string;

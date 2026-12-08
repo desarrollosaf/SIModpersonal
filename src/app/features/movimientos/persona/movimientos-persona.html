@@ -2,6 +2,9 @@
   <div class="titulo-fila">
     <app-regresar destino="/movimientos" />
     <h1>Movimientos de la persona</h1>
+    @if (puedeCapturar && persona(); as p) {
+      <a class="btn btn--primary" style="margin-left: auto" routerLink="/movimientos/nuevo" [queryParams]="p.activo ? { persona: p.id } : { reingreso: p.id }">Nuevo movimiento</a>
+    }
   </div>
 
   @if (error()) {
@@ -11,7 +14,7 @@
       <div class="perfil__cabeza">
         <span class="avatar" aria-hidden="true">{{ iniciales() }}</span>
         <div>
-          <h2>{{ p.nombre }}</h2>
+          <h2>{{ p.nombre }} <span class="estado" [class.estado--activo]="p.activo">{{ p.activo ? 'Activo' : 'Inactivo' }}</span></h2>
           <p>{{ p.puesto || 'Sin puesto registrado' }}@if (p.id < 0) { · Histórico }</p>
         </div>
       </div>

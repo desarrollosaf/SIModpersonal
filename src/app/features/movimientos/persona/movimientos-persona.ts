@@ -1,5 +1,6 @@
 import { Component, computed, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { AuthService } from '../../../core/services/auth.service';
 import { Movimiento, MovimientosService, Persona } from '../../../core/services/movimientos.service';
 
 import { DetalleMovimiento } from '../../../shared/detalle-movimiento/detalle-movimiento';
@@ -54,7 +55,10 @@ export class MovimientosPersona {
     return grupos;
   });
 
-  constructor(route: ActivatedRoute, servicio: MovimientosService) {
+  protected readonly puedeCapturar: boolean;
+
+  constructor(route: ActivatedRoute, servicio: MovimientosService, auth: AuthService) {
+    this.puedeCapturar = ['administrador', 'capturista'].includes(auth.currentUser()?.rol ?? '');
     servicio.persona(Number(route.snapshot.paramMap.get('id'))).subscribe({
       next: (r) => {
         this.persona.set(r.persona);

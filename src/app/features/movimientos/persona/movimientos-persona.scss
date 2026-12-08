@@ -72,3 +72,6 @@
   .mov__datos { grid-column: 2; align-items: flex-start; }
   .ver { grid-column: 2; justify-self: start; }
 }
+
+.estado { display: inline-block; margin-left: 0.5rem; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; vertical-align: middle; background: #eceef1; color: #5b6270; }
+.estado--activo { background: #e3f4e8; color: #1b6b34; }

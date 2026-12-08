@@ -49,6 +49,7 @@
               <tr>
                 <td>
                   {{ p.nombre }}
+                  <span class="estado" [class.estado--activo]="p.activo">{{ p.activo ? 'Activo' : 'Inactivo' }}</span>
                   @if (p.id < 0) { <small>Histórico</small> }
                 </td>
                 <td class="mono">{{ p.curp }}</td>

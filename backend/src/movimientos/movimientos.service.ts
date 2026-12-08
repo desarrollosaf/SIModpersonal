@@ -294,7 +294,7 @@ export class MovimientosService {
     const filtro = palabras
       .map((_, i) => ` AND concat_ws(' ', A_Paterno, A_Materno, Nombre, curp, N_Usuario) LIKE :p${i}`)
       .join('');
-    const columnas = 'N_Usuario, id_Dependencia, id_Direccion, id_Departamento, Nombre, A_Paterno, A_Materno, curp, Puesto';
+    const columnas = 'N_Usuario, id_Dependencia, id_Direccion, id_Departamento, Nombre, A_Paterno, A_Materno, curp, Puesto, Estado';
     // Las dos tablas numeran por separado: las personas de la alterna llevan el id en negativo.
     // s_usuario marca los registros borrados con deleted_at. Quien ya está en s_usuario no se repite.
     const union = `
@@ -361,6 +361,8 @@ export class MovimientosService {
       const n = partesNombre(u);
       return {
         id: u.id_Usuario,
+        ...n,
+        activo: Number(u.Estado) === 1,
         nombre: [n.primerApellido, n.segundoApellido, n.nombres].filter(Boolean).join(' '),
         curp: u.curp ?? '',
         rfc: u.N_Usuario ?? '',
