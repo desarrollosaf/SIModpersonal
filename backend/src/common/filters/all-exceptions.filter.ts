@@ -58,6 +58,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       `Error no controlado [${codigo}] ${request?.method ?? ''} ${request?.originalUrl ?? ''}`,
       exception instanceof Error ? exception.stack : exception,
     );
+    // Los errores de Sequelize traen la causa real (mensaje y SQL de MySQL/MariaDB) en `original`.
+    const original = (exception as { original?: { message?: string; sql?: string } })?.original;
+    if (original?.message) {
+      this.logger.error(`Causa [${codigo}]: ${original.message}`);
+    }
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       message: `Ocurrió un error inesperado. Intenta de nuevo o contacta al administrador (código ${codigo}).`,
