@@ -35,4 +35,5 @@ RUN mkdir -p /app/uploads
 
 EXPOSE 3050
 
-CMD ["node", "dist/main.js"]
+# Aplica las migraciones pendientes (repetible) y arranca. Los seeders se ejecutan a mano una sola vez.
+CMD ["sh", "-c", "npx sequelize-cli db:migrate && node dist/main.js"]
