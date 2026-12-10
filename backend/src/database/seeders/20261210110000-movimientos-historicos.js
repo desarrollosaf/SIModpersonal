@@ -171,7 +171,11 @@ module.exports = {
   importar,
 
   async up() {
-    await importar({ archivo: path.resolve(process.env.HISTORICO_XLSX || 'src/excel/MOV-PER-021226.xlsx'), aplicar: true });
+    // Busca el archivo en HISTORICO_XLSX, src/excel o src/cat_ant (en ese orden)
+    const candidatos = [process.env.HISTORICO_XLSX, 'src/excel/MOV-PER-021226.xlsx', 'src/cat_ant/MOV-PER-021226.xlsx']
+      .filter(Boolean).map((r) => path.resolve(r));
+    const archivo = candidatos.find((r) => fs.existsSync(r)) ?? candidatos[0];
+    await importar({ archivo, aplicar: true });
   },
 
   async down() {
