@@ -957,7 +957,7 @@ export class MovimientoFormulario {
       next: ({ creadas }) => {
         this.guardandoBajas.set(false);
         this.toast.success(`${creadas} baja(s) guardada(s) en el concentrado de la quincena.`);
-        window.location.assign('/movimientos');
+        window.location.assign('movimientos');
       },
       error: (err: HttpErrorResponse) => {
         this.guardandoBajas.set(false);
@@ -968,7 +968,7 @@ export class MovimientoFormulario {
 
   /** Deja el formulario como recién abierto: recarga la pantalla de captura. */
   limpiar(): void {
-    window.location.assign('/movimientos/nuevo');
+    window.location.assign('movimientos/nuevo');
   }
 
   guardar(): void {
@@ -988,7 +988,7 @@ export class MovimientoFormulario {
         this.enviando.set(false);
         this.toast.success('Registro salvado.');
         // Recarga completa de la página y regresa a la lista de movimientos.
-        window.location.assign('/movimientos');
+        window.location.assign('movimientos');
       },
       error: (err: HttpErrorResponse) => {
         this.enviando.set(false);
