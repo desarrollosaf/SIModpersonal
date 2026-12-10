@@ -291,10 +291,17 @@ export class MovimientosService {
     const porPagina = Math.min(Math.max(limite || 25, 1), 200);
     const actual = Math.max(pagina || 1, 1);
     const palabras = (q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 8);
+    // Las columnas de texto de saf pueden venir con collations distintas (p. ej. utf8_bin y
+    // utf8mb4_unicode_ci según cómo se creó cada base): se unifican a utf8mb4 para que concat_ws,
+    // LIKE y el UNION no fallen con "Illegal mix of collations".
+    const u8 = (c: string) => `CONVERT(${c} USING utf8mb4)`;
     const filtro = palabras
-      .map((_, i) => ` AND concat_ws(' ', A_Paterno, A_Materno, Nombre, curp, N_Usuario) LIKE :p${i}`)
+      .map(
+        (_, i) =>
+          ` AND concat_ws(' ', ${u8('A_Paterno')}, ${u8('A_Materno')}, ${u8('Nombre')}, ${u8('curp')}, ${u8('N_Usuario')}) LIKE :p${i}`,
+      )
       .join('');
-    const columnas = 'N_Usuario, id_Dependencia, id_Direccion, id_Departamento, Nombre, A_Paterno, A_Materno, curp, Puesto, Estado';
+    const columnas = `${u8('N_Usuario')} AS N_Usuario, id_Dependencia, id_Direccion, id_Departamento, ${u8('Nombre')} AS Nombre, ${u8('A_Paterno')} AS A_Paterno, ${u8('A_Materno')} AS A_Materno, ${u8('curp')} AS curp, ${u8('Puesto')} AS Puesto, Estado`;
     // Las dos tablas numeran por separado: las personas de la alterna llevan el id en negativo.
     // s_usuario marca los registros borrados con deleted_at. Quien ya está en s_usuario no se repite.
     const union = `
@@ -302,7 +309,7 @@ export class MovimientosService {
       UNION ALL
       SELECT -CAST(id_Usuario AS SIGNED), ${columnas} FROM s_usuario_historicos h
       WHERE h.deleted_at IS NULL${filtro}
-        AND NOT EXISTS (SELECT 1 FROM s_usuario u WHERE u.N_Usuario = h.N_Usuario AND u.deleted_at IS NULL)`;
+        AND NOT EXISTS (SELECT 1 FROM s_usuario u WHERE ${u8('u.N_Usuario')} = ${u8('h.N_Usuario')} AND u.deleted_at IS NULL)`;
     const replacements = {
       ...Object.fromEntries(palabras.map((p, i) => [`p${i}`, `%${p}%`])),
       limite: porPagina,
