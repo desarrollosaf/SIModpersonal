@@ -59,7 +59,8 @@ module.exports = {
     await q(`ALTER TABLE movimientos ADD CONSTRAINT ck_movimientos_horario CHECK (horario IS NULL OR horario IN ('O','E','V'))`);
     await q(`ALTER TABLE movimientos ADD CONSTRAINT ck_movimientos_docum_ok CHECK (docum_ok IN ('S','N','T'))`);
     await q('CREATE INDEX ix_movimientos_curp10 ON movimientos (curp(10))');
-    await q('CREATE INDEX ix_movimientos_periodo ON movimientos ((substr(folio, 5, 2)), no_qna)');
+    // Compatible con MySQL y MariaDB (MariaDB no admite índices funcionales)
+    await q('CREATE INDEX ix_movimientos_periodo ON movimientos (folio, no_qna)');
     await queryInterface.addIndex('movimientos', ['fec_mov']);
     await queryInterface.addIndex('movimientos', ['tipo_mov', 'subtipo_mov']);
 
