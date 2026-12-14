@@ -135,7 +135,17 @@ export class MovimientoFormulario {
       etiqueta: filas.filter((o) => o.nivel === p.nivel).length > 1 ? `${p.nivel} (${p.clave})` : `${p.nivel}`,
     }));
   });
-  protected readonly opcTipos = computed<OpcionSel[]>(() => this.tipos().map((t) => ({ valor: t.clave, etiqueta: t.nombre })));
+  /**
+   * Persona que viene de la consulta: si está activa en s_usuario no se le puede dar de alta;
+   * si está inactiva (o solo en el histórico) únicamente se le puede dar de alta.
+   */
+  protected readonly estadoPersonaConsulta = signal<'activa' | 'inactiva' | null>(null);
+  protected readonly opcTipos = computed<OpcionSel[]>(() => {
+    const estado = this.estadoPersonaConsulta();
+    return this.tipos()
+      .filter((t) => (estado === 'activa' ? t.clave !== 'A' : estado === 'inactiva' ? t.clave === 'A' : true))
+      .map((t) => ({ valor: t.clave, etiqueta: t.nombre }));
+  });
   protected readonly opcSubtipos = computed<OpcionSel[]>(() => this.subtiposDelTipo().map((t) => ({ valor: t.clave, etiqueta: t.nombre })));
   protected readonly opcDependencias = computed<OpcionSel[]>(() => this.dependencias().map((d) => ({ valor: d.id, etiqueta: d.nombre })));
   protected readonly opcDirecciones = computed<OpcionSel[]>(() => this.direcciones().map((d) => ({ valor: d.id, etiqueta: d.nombre })));
@@ -279,6 +289,12 @@ export class MovimientoFormulario {
   private prepararPersonaActiva(id: number): void {
     this.movimientos.persona(id).subscribe({
       next: ({ persona }) => {
+        if (!persona.activo) {
+          // Está inactiva: no es una promoción/transferencia/baja, solo procede el alta.
+          this.prepararReingreso(id);
+          return;
+        }
+        this.estadoPersonaConsulta.set('activa');
         this.bajas.personal(persona.rfc || persona.curp).subscribe({
           next: (lista) => {
             const p = lista.find((x) => x.id === id) ?? null;
@@ -298,8 +314,10 @@ export class MovimientoFormulario {
     this.movimientos.persona(id).subscribe({
       next: ({ persona }) => {
         this.personaInactiva.set(persona);
-        if (this.tipoMov()) this.cambiarTipo(this.tipoMov());
-        else this.toast.success(`Elige el tipo de movimiento para ${persona.nombre}.`);
+        this.estadoPersonaConsulta.set('inactiva');
+        // Solo puede ser alta: se deja elegida para que se llenen sus datos.
+        this.cambiarTipo('A');
+        this.toast.success(`${persona.nombre} está inactiva: se captura un Alta (reingreso).`);
       },
       error: () => this.toast.error('No se pudieron cargar los datos de la persona.'),
     });
