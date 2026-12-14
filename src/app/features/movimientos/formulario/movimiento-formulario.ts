@@ -412,6 +412,7 @@ export class MovimientoFormulario {
     const anterior = this.personaElegida();
     const tipoAnterior = this.tipoMov();
     this.tipoMov.set(tipo);
+    this.seleccionBaja.set([]); // la lista de bajas se vuelve a crear vacía
     if (this.personaElegida()) this.elegirPersonal(null);
     // La persona que venía de la consulta se conserva al cambiar de tipo, salvo que se haya elegido otra.
     if (inicial && ['P', 'T', 'L'].includes(tipo) && (!anterior || anterior.id === inicial.id)) this.elegirPersonal(inicial);

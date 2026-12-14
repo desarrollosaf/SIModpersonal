@@ -1,4 +1,5 @@
 :host { display: block; }
+:host([hidden]) { display: none; }
 
 .page {
   display: flex;
