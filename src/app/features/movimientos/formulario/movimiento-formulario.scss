@@ -235,6 +235,13 @@
 
 .campo input[readonly] { background: #eceeed; cursor: default; }
 
-.validar-datos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin: 0.75rem 0; }
-.validar-datos .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.validar-datos .hint { margin: 0; }
+/* Homoclave y botón de validar a un lado, mitad y mitad de la columna. */
+.homoclave {
+  display: flex; align-items: stretch; gap: 0.6rem;
+  input { flex: 1 1 0; width: 0; min-width: 0; }
+  .btn { flex: 1 1 0; min-width: 0; white-space: nowrap; padding-top: 0; padding-bottom: 0; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+}
+
+/* Ayuda de la validación: pegada al botón al que se refiere. */
+.campo .ayuda-validar { margin: 0; font-size: 0.78rem; line-height: 1.35; }

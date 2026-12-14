@@ -208,6 +208,8 @@ export class MovimientoFormulario {
 
   // --- Baja de personal: se captura sobre la plantilla (saf.s_usuario) y se guarda en el concentrado temporal.
   /** Un movimiento nuevo de tipo BAJA no usa el formulario de empleado: elige personal y va al concentrado. */
+  /** En promoción los datos del empleado son solo de consulta. */
+  protected readonly esPromocion = computed(() => this.tipoMov() === 'P');
   protected readonly esLicencia = computed(() => this.tipoMov() === 'L');
   protected readonly esTransferencia = computed(() => this.tipoMov() === 'T');
   protected readonly esBaja = computed(() => this.tipoMov() === 'B' && !this.modoEdicion());
