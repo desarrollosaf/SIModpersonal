@@ -187,6 +187,15 @@ export class MovimientoFormulario {
     () => ({ P: 'promover', T: 'transferir', L: 'poner con licencia' } as Record<string, string>)[this.tipoMov()] ?? '',
   );
   protected readonly personaElegida = signal<PersonalBaja | null>(null);
+  /** Nombre de la persona desde cuya consulta se abrió el movimiento. */
+  private readonly nombreConsulta = signal('');
+  /** A quién se le genera el movimiento (se muestra junto al título). */
+  protected readonly nombrePersona = computed(
+    () =>
+      this.nombreConsulta() ||
+      this.personaElegida()?.nombre ||
+      [this.primerApellido(), this.segundoApellido(), this.nombres()].map((v) => v.trim()).filter(Boolean).join(' ').toUpperCase(),
+  );
   /** Persona activa desde cuya consulta se abrió el movimiento nuevo. */
   protected readonly personaInicial = signal<PersonalBaja | null>(null);
   /** El formulario se abrió desde una persona activa: no se puede cambiar por otra. */
@@ -300,6 +309,7 @@ export class MovimientoFormulario {
           return;
         }
         this.estadoPersonaConsulta.set('activa');
+        this.nombreConsulta.set(persona.nombre);
         this.bajas.personal(persona.rfc || persona.curp).subscribe({
           next: (lista) => {
             const p = lista.find((x) => x.id === id) ?? null;
@@ -320,6 +330,7 @@ export class MovimientoFormulario {
       next: ({ persona }) => {
         this.personaInactiva.set(persona);
         this.estadoPersonaConsulta.set('inactiva');
+        this.nombreConsulta.set(persona.nombre);
         // Solo puede ser alta: se deja elegida para que se llenen sus datos.
         this.cambiarTipo('A');
         this.toast.success(`${persona.nombre} está inactiva: se captura un Alta (reingreso).`);

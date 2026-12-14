@@ -2,7 +2,12 @@
   <header class="formulario-page__header">
     <div class="titulo-fila">
       <app-regresar />
-      <h1>{{ modoEdicion() ? 'Movimiento ' + folio().slice(0, 4) + '-' + folio().slice(4) : 'Captura de movimiento' }}</h1>
+      <div>
+        <h1>{{ modoEdicion() ? 'Movimiento ' + folio().slice(0, 4) + '-' + folio().slice(4) : 'Captura de movimiento' }}</h1>
+        @if (nombrePersona(); as nombre) {
+          <p class="titulo-persona">{{ nombre }}</p>
+        }
+      </div>
     </div>
     @if (!modoEdicion()) {
       <button type="button" class="btn btn--outline" (click)="limpiar()">

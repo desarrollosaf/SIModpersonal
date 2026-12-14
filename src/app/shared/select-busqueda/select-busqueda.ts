@@ -27,6 +27,7 @@ const sinAcentos = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, 
         [placeholder]="placeholder()"
         [value]="texto()"
         (focus)="abrir()"
+        (click)="alHacerClic()"
         (input)="escribir($any($event.target).value)"
         (keydown)="teclear($event)"
       />
@@ -101,6 +102,11 @@ export class SelectBusqueda {
     this.escrito.set('');
     this.activa.set(0);
     this.abierto.set(true);
+  }
+
+  /** Tras elegir, el campo conserva el foco y ya no dispara `focus`: un clic vuelve a abrir la lista. */
+  alHacerClic(): void {
+    if (!this.abierto()) this.abrir();
   }
 
   escribir(texto: string): void {
