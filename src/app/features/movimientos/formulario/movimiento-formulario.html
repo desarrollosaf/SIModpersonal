@@ -65,35 +65,38 @@
       <div class="card">
         <h2><span class="card__numero">2</span>Empleado</h2>
         @if (eligeDePlantilla()) {
-          <p class="hint">Selecciona a la persona a {{ accionPlantilla() }} (personal activo de la plantilla). Sus datos y su adscripción se llenan solos.</p>
-          <app-seleccion-personal [unico]="true" [adscripcion]="false" [inicial]="personaInicial()" [fijo]="personaFija()" (elegido)="elegirPersonal($event)" />
+          <!-- Si la persona viene de su consulta no hay nada que elegir: se oculta (no se quita, porque ella carga sus datos). -->
+          <div [hidden]="personaFija() && personaElegida()">
+            <p class="hint">Selecciona a la persona a {{ accionPlantilla() }} (personal activo de la plantilla). Sus datos y su adscripción se llenan solos.</p>
+            <app-seleccion-personal [unico]="true" [adscripcion]="false" [inicial]="personaInicial()" [fijo]="personaFija()" (elegido)="elegirPersonal($event)" />
+          </div>
         }
         @if (!eligeDePlantilla()) {
         <div class="grid grid--3">
             <div class="campo">
               <label>C.U.R.P. <span class="req">*</span></label>
               <input type="text" maxlength="18" class="mayus" [class.is-invalid]="invalido(curp()) || !!errorCurp()"
-                [ngModel]="curp()" (ngModelChange)="cambiarCurp($event)" (blur)="alSalirDeCurp()" [readOnly]="eligeDePlantilla() || curpFija()" />
+                [ngModel]="curp()" (ngModelChange)="cambiarCurp($event)" (blur)="alSalirDeCurp()" [readOnly]="eligeDePlantilla() || curpFija()" [disabled]="esPromocion()" />
               @if (errorCurp(); as e) { <small class="error-campo">{{ e }}</small> }
             </div>
             @if (visible('rfc')) {
               <div class="campo">
                 <label>R.F.C. @if (esAlta()) { <span class="req">*</span> }</label>
-                <input type="text" maxlength="10" class="mayus" [class.is-invalid]="esAlta() && invalido(rfc())" (blur)="verificarIdentidad()" [ngModel]="rfc()" (ngModelChange)="rfc.set($event)" [readOnly]="eligeDePlantilla() || rfcFijo()" />
+                <input type="text" maxlength="10" class="mayus" [class.is-invalid]="esAlta() && invalido(rfc())" (blur)="verificarIdentidad()" [ngModel]="rfc()" (ngModelChange)="rfc.set($event)" [readOnly]="eligeDePlantilla() || rfcFijo()" [disabled]="esPromocion()" />
               </div>
               <div class="campo">
                 <label>Homoclave</label>
-                <input type="text" maxlength="3" class="mayus" [ngModel]="homoclave()" (ngModelChange)="homoclave.set($event)" [readOnly]="eligeDePlantilla()" />
+                <div class="homoclave">
+                  <input type="text" maxlength="3" class="mayus" [ngModel]="homoclave()" (ngModelChange)="homoclave.set($event)" [readOnly]="eligeDePlantilla()" [disabled]="esPromocion()" />
+                  @if (esAlta()) {
+                    <button type="button" class="btn btn--primary" [disabled]="!puedeValidar() || consultandoRenapo() || consultandoSat()" (click)="validarDatos()">
+                      {{ consultandoRenapo() || consultandoSat() ? 'Validando…' : 'Validar datos' }}
+                    </button>
+                  }
+                </div>
+                @if (esAlta() && !puedeValidar()) { <small class="hint ayuda-validar">Captura la CURP, el RFC (10 caracteres) y la homoclave.</small> }
               </div>
             }
-          </div>
-        }
-        @if (esAlta()) {
-          <div class="validar-datos">
-            <button type="button" class="btn btn--primary" [disabled]="!puedeValidar() || consultandoRenapo() || consultandoSat()" (click)="validarDatos()">
-              {{ consultandoRenapo() || consultandoSat() ? 'Validando…' : 'Validar datos' }}
-            </button>
-            @if (!puedeValidar()) { <span class="hint">Captura la CURP, el RFC (10 caracteres) y la homoclave.</span> }
           </div>
         }
         @if (esAlta() && renapo(); as r) {
@@ -111,27 +114,23 @@
             @if (s.estado === 'valido' && s.coincideCurp === null) { <span>El SAT no informó la CURP para compararla.</span> }
           </div>
         }
-        @if (nombreBloqueado() && !renapo()) {
-          <p class="hint">Al validar se llenan el nombre y los datos de nacimiento.</p>
-        }
         @if (!eligeDePlantilla() || personaElegida()) {
         <div class="grid grid--3">
           <div class="campo">
             <label>Nombre(s) <span class="req">*</span></label>
             <input type="text" class="mayus" autocomplete="off" maxlength="60" [class.is-invalid]="invalido(nombres())"
-              [ngModel]="nombres()" (ngModelChange)="escribirNombre('nombres', $event)" [readOnly]="nombreDeRenapo()" [disabled]="nombreBloqueado()"
+              [ngModel]="nombres()" (ngModelChange)="escribirNombre('nombres', $event)" [readOnly]="nombreDeRenapo()" [disabled]="nombreBloqueado() || eligeDePlantilla() || esPromocion()"
               [placeholder]="esAlta() || eligeDePlantilla() ? '' : 'Escribe 3 letras para buscar en nómina'" />
-            @if (eligeDePlantilla()) { <small class="hint">Si el nombre o los apellidos están mal separados, corrígelos aquí.</small> }
           </div>
           <div class="campo">
             <label>Primer apellido <span class="req">*</span></label>
             <input type="text" class="mayus" autocomplete="off" maxlength="30" [class.is-invalid]="invalido(primerApellido())"
-              [ngModel]="primerApellido()" (ngModelChange)="escribirNombre('primerApellido', $event)" [readOnly]="nombreDeRenapo()" [disabled]="nombreBloqueado()" />
+              [ngModel]="primerApellido()" (ngModelChange)="escribirNombre('primerApellido', $event)" [readOnly]="nombreDeRenapo()" [disabled]="nombreBloqueado() || eligeDePlantilla() || esPromocion()" />
           </div>
           <div class="campo">
             <label>Segundo apellido</label>
             <input type="text" class="mayus" autocomplete="off" maxlength="30"
-              [ngModel]="segundoApellido()" (ngModelChange)="escribirNombre('segundoApellido', $event)" [readOnly]="nombreDeRenapo()" [disabled]="nombreBloqueado()" />
+              [ngModel]="segundoApellido()" (ngModelChange)="escribirNombre('segundoApellido', $event)" [readOnly]="nombreDeRenapo()" [disabled]="nombreBloqueado() || eligeDePlantilla() || esPromocion()" />
           </div>
         </div>
         }
@@ -149,15 +148,15 @@
           <div class="grid grid--3">
             <div class="campo">
               <label>Usuario (N_Usuario)</label>
-              <input type="text" class="mayus" readonly [value]="personaElegida()?.rfc ?? ''" />
+              <input type="text" class="mayus" readonly [value]="personaElegida()?.rfc ?? ''" [disabled]="esPromocion()" />
             </div>
             <div class="campo">
               <label>C.U.R.P. <span class="req">*</span></label>
-              <input type="text" class="mayus" readonly [class.is-invalid]="invalido(curp())" [value]="curp()" />
+              <input type="text" class="mayus" readonly [class.is-invalid]="invalido(curp())" [value]="curp()" [disabled]="esPromocion()" />
             </div>
             <div class="campo">
               <label>Puesto</label>
-              <input type="text" readonly [value]="personaElegida()?.puesto || ''" [title]="personaElegida()?.puesto || ''" />
+              <input type="text" readonly [value]="personaElegida()?.puesto || ''" [title]="personaElegida()?.puesto || ''" [disabled]="esPromocion()" />
             </div>
           </div>
           }
@@ -182,15 +181,15 @@
           <div class="grid grid--3 adscripcion-actual">
             <div class="campo">
               <label>Dependencia @if (tipoMov() === 'T') { anterior }</label>
-              <input type="text" readonly [value]="adscActual().dependencia" [title]="adscActual().dependencia" />
+              <input type="text" readonly [value]="adscActual().dependencia" [title]="adscActual().dependencia" [disabled]="esPromocion()" />
             </div>
             <div class="campo">
               <label>Dirección @if (tipoMov() === 'T') { anterior }</label>
-              <input type="text" readonly [value]="adscActual().direccion" [title]="adscActual().direccion" />
+              <input type="text" readonly [value]="adscActual().direccion" [title]="adscActual().direccion" [disabled]="esPromocion()" />
             </div>
             <div class="campo">
               <label>Departamento @if (tipoMov() === 'T') { anterior }</label>
-              <input type="text" readonly [value]="adscActual().departamento" [title]="adscActual().departamento" />
+              <input type="text" readonly [value]="adscActual().departamento" [title]="adscActual().departamento" [disabled]="esPromocion()" />
             </div>
           </div>
         }
