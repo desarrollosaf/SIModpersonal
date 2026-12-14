@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, computed, effect, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, of } from 'rxjs';
 import { catchError, debounceTime, distinctUntilChanged, switchMap, tap } from 'rxjs/operators';
@@ -16,10 +16,12 @@ import { ToastService } from '../../core/services/toast.service';
   imports: [FormsModule],
   styleUrl: './bajas.scss',
   template: `
-    <div class="buscador">
-      <input type="search" placeholder="Escribe el nombre, RFC o CURP…" [ngModel]="busqueda()" (ngModelChange)="escribir($event)" autocomplete="off" />
-      @if (buscando()) { <span class="buscador__estado">Buscando…</span> }
-    </div>
+    @if (!fijo()) {
+      <div class="buscador">
+        <input type="search" placeholder="Escribe el nombre, RFC o CURP…" [ngModel]="busqueda()" (ngModelChange)="escribir($event)" autocomplete="off" />
+        @if (buscando()) { <span class="buscador__estado">Buscando…</span> }
+      </div>
+    }
     @if (lista().length) {
       <div class="tabla-wrap">
         <table class="tabla">
@@ -27,7 +29,7 @@ import { ToastService } from '../../core/services/toast.service';
           <tbody>
             @for (p of lista(); track p.id) {
               <tr [class.seleccionada]="seleccion().has(p.id)">
-                <td><input type="checkbox" [checked]="seleccion().has(p.id)" (change)="alternar(p, $any($event.target).checked)" /></td>
+                <td><input type="checkbox" [checked]="seleccion().has(p.id)" [disabled]="fijo()" (change)="alternar(p, $any($event.target).checked)" /></td>
                 <td>{{ p.rfc }}</td>
                 <td>{{ p.nombre }}</td>
                 <td>{{ p.puesto }}</td>
@@ -38,6 +40,8 @@ import { ToastService } from '../../core/services/toast.service';
         </table>
       </div>
       @if (!unico()) { <p class="hint">{{ seleccion().size }} seleccionada(s)</p> }
+    } @else if (fijo()) {
+      <p class="vacio">La persona consultada no está disponible para este movimiento (revisa si ya tiene una baja registrada).</p>
     } @else if (yaBuscado() && !buscando()) {
       <p class="vacio">Sin resultados. Solo aparece el personal activo que todavía no tiene una baja registrada.</p>
     } @else if (!buscando()) {
@@ -45,9 +49,11 @@ import { ToastService } from '../../core/services/toast.service';
     }
   `,
 })
-export class SeleccionPersonal implements OnInit, OnDestroy {
+export class SeleccionPersonal implements OnDestroy {
   /** Persona que ya viene marcada (al llegar desde su consulta). */
   readonly inicial = input<PersonalBaja | null>(null);
+  /** El movimiento es de esa persona: no se puede buscar ni elegir a nadie más. */
+  readonly fijo = input(false);
   /** Ids de s_usuario seleccionados. */
   readonly seleccionChange = output<number[]>();
   /** Con `unico` solo se puede elegir a una persona (promoción): se elige con un clic y se emite aquí. */
@@ -96,12 +102,13 @@ export class SeleccionPersonal implements OnInit, OnDestroy {
         this.yaBuscado.set(this.busqueda().trim().length >= 2);
         this.buscando.set(false);
       });
-  }
 
-  ngOnInit(): void {
-    const p = this.inicial();
-    // Se avisa al formulario después de pintar, para no cambiar sus datos a media actualización.
-    if (p) queueMicrotask(() => this.alternar(p, true));
+    // La persona de la consulta puede llegar después de pintar el componente. Se avisa al formulario
+    // en diferido, para no cambiar sus datos a media actualización.
+    effect(() => {
+      const p = this.inicial();
+      if (p) queueMicrotask(() => this.alternar(p, true));
+    });
   }
 
   ngOnDestroy(): void {

@@ -189,6 +189,11 @@ export class MovimientoFormulario {
   protected readonly personaElegida = signal<PersonalBaja | null>(null);
   /** Persona activa desde cuya consulta se abrió el movimiento nuevo. */
   protected readonly personaInicial = signal<PersonalBaja | null>(null);
+  /** El formulario se abrió desde una persona activa: no se puede cambiar por otra. */
+  protected readonly personaFija = computed(() => this.estadoPersonaConsulta() === 'activa');
+  /** Persona inactiva: su CURP y RFC no se cambian (salvo que en sus datos vengan vacíos o incompletos). */
+  protected readonly curpFija = computed(() => (this.personaInactiva()?.curp.trim().length ?? 0) === 18);
+  protected readonly rfcFijo = computed(() => (this.personaInactiva()?.rfc?.trim().length ?? 0) >= 10);
   /** Persona inactiva o histórica desde cuya consulta se abrió el movimiento nuevo. */
   private readonly personaInactiva = signal<Persona | null>(null);
 
@@ -405,6 +410,8 @@ export class MovimientoFormulario {
 
   /** Al elegir a la persona de la plantilla se llenan sus datos y su adscripción actual. */
   elegirPersonal(p: PersonalBaja | null): void {
+    // La persona de la consulta llega dos veces (al cambiar el tipo y desde la lista): se cargan sus datos una sola.
+    if (p && this.personaElegida()?.id === p.id) return;
     this.personaElegida.set(p);
     this.nombres.set(p?.nombres ?? '');
     this.primerApellido.set(p?.primerApellido ?? '');
@@ -450,7 +457,7 @@ export class MovimientoFormulario {
           this.tipoNomina.set(d.tipoNomina);
           this.cargarCatPercepciones(d.tipoNomina);
         }
-        if (d.origen || d.horario || d.ctaBan) this.toast.info(`Datos actuales rescatados${d.origen ? ` (${d.origen})` : ''}.`);
+        if (d.origen || d.horario || d.ctaBan) this.toast.success(`Datos actuales rescatados${d.origen ? ` (${d.origen})` : ''}.`);
         else this.toast.info('No hay datos actuales de puesto, horario ni banco; captúralos.');
       },
       error: () => undefined,

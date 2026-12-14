@@ -61,20 +61,20 @@
         <h2><span class="card__numero">2</span>Empleado</h2>
         @if (eligeDePlantilla()) {
           <p class="hint">Selecciona a la persona a {{ accionPlantilla() }} (personal activo de la plantilla). Sus datos y su adscripción se llenan solos.</p>
-          <app-seleccion-personal [unico]="true" [adscripcion]="false" [inicial]="personaInicial()" (elegido)="elegirPersonal($event)" />
+          <app-seleccion-personal [unico]="true" [adscripcion]="false" [inicial]="personaInicial()" [fijo]="personaFija()" (elegido)="elegirPersonal($event)" />
         }
         @if (!eligeDePlantilla()) {
         <div class="grid grid--3">
             <div class="campo">
               <label>C.U.R.P. <span class="req">*</span></label>
               <input type="text" maxlength="18" class="mayus" [class.is-invalid]="invalido(curp()) || !!errorCurp()"
-                [ngModel]="curp()" (ngModelChange)="cambiarCurp($event)" (blur)="alSalirDeCurp()" [readOnly]="eligeDePlantilla()" />
+                [ngModel]="curp()" (ngModelChange)="cambiarCurp($event)" (blur)="alSalirDeCurp()" [readOnly]="eligeDePlantilla() || curpFija()" />
               @if (errorCurp(); as e) { <small class="error-campo">{{ e }}</small> }
             </div>
             @if (visible('rfc')) {
               <div class="campo">
                 <label>R.F.C. @if (esAlta()) { <span class="req">*</span> }</label>
-                <input type="text" maxlength="10" class="mayus" [class.is-invalid]="esAlta() && invalido(rfc())" (blur)="verificarIdentidad()" [ngModel]="rfc()" (ngModelChange)="rfc.set($event)" [readOnly]="eligeDePlantilla()" />
+                <input type="text" maxlength="10" class="mayus" [class.is-invalid]="esAlta() && invalido(rfc())" (blur)="verificarIdentidad()" [ngModel]="rfc()" (ngModelChange)="rfc.set($event)" [readOnly]="eligeDePlantilla() || rfcFijo()" />
               </div>
               <div class="campo">
                 <label>Homoclave</label>
@@ -446,7 +446,7 @@
       <div class="card">
         <h2><span class="card__numero">2</span>Personal a dar de baja</h2>
         <p class="hint">Selecciona al personal de la plantilla. La baja se guarda en el concentrado temporal de la quincena para validarla y transferirla a nómina. El motivo es el subtipo elegido arriba.</p>
-        <app-seleccion-personal [inicial]="personaInicial()" (seleccionChange)="seleccionBaja.set($event)" />
+        <app-seleccion-personal [inicial]="personaInicial()" [fijo]="personaFija()" (seleccionChange)="seleccionBaja.set($event)" />
         <div class="campo">
           <label>Observaciones</label>
           <textarea maxlength="250" [ngModel]="obsBaja()" (ngModelChange)="obsBaja.set($event)"></textarea>
